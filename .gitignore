@@ -12,12 +12,14 @@
 
 # Godot et versions distribuées aux membres
 .godot/
-export_credentials.cfg
+export_credentials.cfg*
+commandes.cfg
 /Jouer/
 /serveur/client/
 /serveur/dist/
 *.pck
 *.exe
+*.x86_64
 *.zip
 *.tar.gz
 *.blend*
@@ -25,18 +27,83 @@ export_credentials.cfg
 *.res
 *.wav
 
-# Dépendances, données locales et secrets
+# Dépendances et état local du relais
 node_modules/
 .wrangler/
+.mf/
+.npmrc
+wrangler.local.*
+supabase/.temp/
+supabase/.branches/
+
+# Secrets du relais, de la base et des outils de déploiement
 .env
 .env.*
+*.env
 .dev.vars*
+.secrets
+.secrets.*
+.secrets/
+secrets/
+secrets.*
+credentials/
+credentials.*
+service_account*.json
+service-account*.json
+service_role*.json
+*.local.cfg
+*.local.json
+*.tfstate*
+*.tfvars
+
+# Clés du serveur, certificats TLS, accès SSH et signature des exports
+.ssh/
+id_rsa
+id_ed25519
+id_ecdsa
+*.ppk
 *.key
 *.crt
 *.pem
 *.pfx
 *.p12
+*.jks
+*.keystore
+*.p8
+*.der
+*.cer
+*.csr
+/serveur/tls/
+
+# Données de joueurs, sessions, diagnostics et captures réseau
+/serveur/data/
+/serveur/backups/
+/serveur/*.sql
+/serveur/*.csv
+sessions/
+cookies.txt
+cookies.json
+*.session
+*.session-journal
+*.sqlite
+*.sqlite3
+*.sqlite*-*
+*.db
+*.db-*
+*.dump
+*.sql.gz
+*.bak
+*.dmp
+*.har
+*.pcap
+*.pcapng
+*.keylog
+logs/
 *.log
+*.log.*
+
+# Environnement de travail
+.venv/
 __pycache__/
 .DS_Store
 Thumbs.db
