@@ -30,11 +30,11 @@ func run():
 	for i in range(2,7):
 		var p=game.players[i]
 		p.position=Vector3((i-3)*1.35,0,19 if i<=4 else 50)
-		p.role=(i-2)%3
+		p.change_role((i-2)%3)
 		p.yaw=PI+0.7
 		p.show_model(game.models,false)
-	for role in 3:
-		hero.role=role
+	for role in 4:
+		hero.change_role(role)
 		hero.keys=0
 		hero.reload_time=0
 		hero.refill()
@@ -83,7 +83,7 @@ func run():
 	for i in 12:await process_frame
 	await capture("course")
 	var remote=game.players[2]
-	remote.role=2
+	remote.change_role(2)
 	remote.pitch=0.36
 	remote.is_moving=false
 	remote.show_model(game.models,false)
@@ -100,5 +100,8 @@ func run():
 	remote.show_model(game.models,false)
 	check(remote.gun.visible,"Retour en jeu")
 	game.leave()
+	game.queue_free()
+	await process_frame
+	await process_frame
 	print("ARMES erreurs ",failed)
 	quit(failed)

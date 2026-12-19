@@ -57,12 +57,12 @@ func opening():
 		game._physics_process(DT)
 		for p:Soldier in game.players.values():
 			if shot<0 and p.shots>0:shot=frame
-			if hit<0 and p.hp<100:hit=frame
-			if frag<0 and p.role==1 and p.grenade_cd>0:frag=frame
+			if hit<0 and p.hp<p.max_hp():hit=frame
+			if frag<0 and p.role==1 and p.secondary_cd>0:frag=frame
 		await physics_frame
 	print("OUVERTURE camp ",hero.end_of_field()," premier tir ",shot*DT," premiers dégâts ",hit*DT," première fragmentation ",frag*DT," Rempart immobile ",hero.hp," PV")
 	check(shot*DT>=8 and hit*DT>=8 and (frag<0 or frag*DT>=8),"Combat immédiat ou inexistant")
-	check(hero.hp==100,"Rempart touché derrière son abri")
+	check(hero.hp==300 and hero.armor==40,"Rempart touché derrière son abri")
 	var start:=hero.entry
 	for i in 3:
 		hero.hp=0

@@ -105,7 +105,7 @@ func run():
 	game.start(1,false)
 	game.ui.hide()
 	if not "frag" in game.args:
-		for role in 3:
+		for role in 4:
 			await shot(role,true)
 			await shot(role,false)
 	await explosion()

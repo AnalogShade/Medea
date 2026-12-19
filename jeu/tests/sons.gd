@@ -91,7 +91,7 @@ func run():
 			797:
 				p.position=Vector3(2.8,.05,17)
 				q.position=Vector3(2.8,.05,12)
-				q.role=0
+				q.change_role(0)
 				q.safe=0
 				p.pitch=0
 				p.role=0

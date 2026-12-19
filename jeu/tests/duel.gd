@@ -3,6 +3,7 @@ extends SceneTree
 var game
 var winner_at:=-1
 var ticks:=0
+var reversed:=false
 
 func _initialize():
 	seed(1804)
@@ -20,9 +21,14 @@ func _physics_process(_dt):
 		print("Duel gagné par le robot après ",ticks," ticks")
 	if winner_at>=0 and game.winner==-1:
 		print("Reprise après ",ticks-winner_at," ticks")
-		var ok:bool=(ticks-winner_at in [120,121] and game.players[1].hp==100 and bot.hp==100)
-		game.leave()
-		quit(0 if ok else 1)
+		var ok:bool=(ticks-winner_at in [120,121] and game.players[1].hp==300 and bot.hp==300 and bot.armor==40)
+		if not ok or reversed:
+			game.leave()
+			quit(0 if ok else 1)
+		else:
+			reversed=true
+			winner_at=-1
+			ticks=0
 	if ticks>=3600:
 		print("Duel sans conclusion")
 		game.leave()

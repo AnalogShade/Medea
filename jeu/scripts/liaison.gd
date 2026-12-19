@@ -3,7 +3,11 @@ extends RefCounted
 const Soldier=preload("res://scripts/soldat.gd")
 const Supplies=preload("res://scripts/ravitaillement.gd")
 const Tactics=preload("res://scripts/tactique.gd")
-const VERSION:=4
+const VERSION:=6
+# Neuf bits pour les PV, les autres pour le rôle. Conserver les 38 octets
+# par joueur permet de rester à 1 170 octets par état complet à 30 joueurs.
+const HP_BITS:=9
+const HP_MASK:=(1<<HP_BITS)-1
 const INPUT_SIZE:=15
 const EFFECTS:=240
 const BOARD:=241
@@ -25,7 +29,7 @@ var udp:ENetConnection
 var remote:ENetPacketPeer
 var pending_bits:=0
 var ability_seq:=0
-var grenade_seq:=0
+var secondary_seq:=0
 var melee_seq:=0
 var use_seq:=0
 var reload_seq:=0
@@ -132,10 +136,10 @@ func send_input(p):
 	var keys:int=p.keys|pending_bits
 	b[3]=(keys&239)|(16 if keys&Soldier.CHANNEL else 0)
 	if keys&16:ability_seq=(ability_seq+1)%256
-	if keys&Soldier.GRENADE:grenade_seq=(grenade_seq+1)%256
+	if keys&Soldier.SECONDARY:secondary_seq=(secondary_seq+1)%256
 	if keys&Soldier.MELEE:melee_seq=(melee_seq+1)%256
 	b[12]=ability_seq
-	b[13]=grenade_seq
+	b[13]=secondary_seq
 	b[14]=melee_seq
 	b.encode_s16(4,roundi(wrapf(p.yaw,-PI,PI)*10000))
 	b.encode_s16(6,roundi(p.pitch*10000))
@@ -156,14 +160,14 @@ func receive_input(b:PackedByteArray,players:Dictionary):
 	var p=players[b[0]]
 	if p.bot:return
 	p.move=Vector2(b.decode_s8(1),b.decode_s8(2)).limit_length(100)/100.0
-	p.keys=(b[3]&~24)|(p.keys&(28|Soldier.INTERACT|Soldier.GRENADE|Soldier.MELEE))
+	p.keys=(b[3]&~24)|(p.keys&(28|Soldier.INTERACT|Soldier.SECONDARY|Soldier.MELEE))
 	if b[3]&16:p.keys|=Soldier.CHANNEL
 	if p.ability_seq!=b[12]:
 		p.keys|=16
 		p.ability_seq=b[12]
-	if p.grenade_seq!=b[13]:
-		p.keys|=Soldier.GRENADE
-		p.grenade_seq=b[13]
+	if p.secondary_seq!=b[13]:
+		p.keys|=Soldier.SECONDARY
+		p.secondary_seq=b[13]
 	if p.melee_seq!=b[14]:
 		p.keys|=Soldier.MELEE
 		p.melee_seq=b[14]
@@ -175,10 +179,9 @@ func receive_input(b:PackedByteArray,players:Dictionary):
 		p.reload_seq=b[10]
 	p.yaw=b.decode_s16(4)/10000.0
 	p.pitch=clampf(b.decode_s16(6)/10000.0,-1.48,1.48)
-	if not p.role_set and b[8]<3:
-		p.role=b[8]
+	if not p.role_set and b[8]<Soldier.ROLES.size():
+		p.change_role(b[8])
 		p.role_set=true
-		p.refill()
 	p.since_input=0
 
 func state(game)->PackedByteArray:
@@ -198,8 +201,7 @@ func state(game)->PackedByteArray:
 	for id in game.players:
 		var p=game.players[id]
 		b[i]=id
-		b[i+1]=p.role
-		b[i+2]=p.hp
+		b.encode_u16(i+1,(p.role<<HP_BITS)|p.hp)
 		b[i+3]=p.ammo
 		for j in 3:b.encode_s16(i+4+j*2,roundi(p.position[j]*100))
 		b.encode_s16(i+10,roundi(wrapf(p.yaw,-PI,PI)*10000))
@@ -221,10 +223,24 @@ func state(game)->PackedByteArray:
 		b[i+28]=1 if p.is_on_floor() else (3 if p.velocity.y>5.0 else 2)
 		b[i+29]=p.surface_hit
 		b.encode_u16(i+30,p.impact_cm)
-		b[i+32]=ceili(p.grenade_cd*10)
-		b[i+33]=p.shield
-		b[i+34]=p.healing
-		b[i+35]=ceili(p.mark_cd*10)
+		b[i+32]=ceili(p.secondary_cd*10)
+		# Les trois octets d'équipement dépendent du rôle.
+		match p.role:
+			0:
+				b[i+33]=roundi(p.dash*100)
+				b[i+34]=p.healing
+				b[i+35]=roundi(atan2(p.dash_dir.x,p.dash_dir.z)*256/TAU)&255
+			1:
+				b[i+33]=p.shield
+				b[i+34]=p.armor
+			2:
+				b[i+33]=ceili(p.cloak*10)
+				b[i+34]=ceili(p.reveal*10)
+				b[i+35]=ceili(p.mark_cd*10)
+			Soldier.TRAVERSE:
+				b[i+33]=ceili(p.quiet*10)
+				b[i+34]=roundi(p.vault*100)
+				b[i+35]=p.ambush if p.vault<=0 else (roundi(atan2(p.vault_dir.x,p.vault_dir.z)*256/TAU)&255)
 		b[i+36]=roundi(p.swing*100)
 		b.encode_s8(i+37,roundi(p.swing_pitch*80))
 		i+=PLAYER_SIZE
@@ -235,10 +251,22 @@ func receive_state(b:PackedByteArray,game):
 	var known:={}
 	for i in range(HEADER,b.size(),PLAYER_SIZE):
 		var id:=int(b[i])
-		if id<1 or id>30 or known.has(id) or b[i+1]>2 or b[i+2]>100:return
-		var capacity:int=Soldier.CAPACITY[b[i+1]]
+		var packed_role:=b.decode_u16(i+1)
+		var role:=packed_role>>HP_BITS
+		if id<1 or id>30 or known.has(id) or role>=Soldier.ROLES.size():return
+		if (packed_role&HP_MASK)>Soldier.MAX_HP[role]:return
+		if role==0 and (b[i+33]>roundi(Soldier.DASH_TIME*100) or b[i+34]>30):return
+		if role==1 and (b[i+33]>250 or b[i+34]>Soldier.ARMOR_MAX):return
+		if role==2 and (b[i+33]>roundi(Soldier.CLOAK_TIME*10) or b[i+34]>roundi(Soldier.REVEAL_TIME*10)):return
+		var capacity:int=Soldier.CAPACITY[role]
 		if b[i+3]>capacity or b[i+24]>capacity*2 or b[i+25]>Supplies.SPOTS.size():return
-		if b[i+36]>roundi(Soldier.SWING*100):return
+		var limit:=Soldier.SWING
+		if role==Soldier.TRAVERSE:
+			if b[i+33]>roundi(Soldier.SILENCE*10) or b[i+34]>roundi(Soldier.VAULT_TIME*100):return
+			if not b[i+34] and b[i+35]:
+				if b[i+35]>30 or b[i+35]==id or not b[i+36]:return
+				limit+=Soldier.AMBUSH_TIME-Soldier.CONTACT
+		if b[i+36]>roundi(limit*100):return
 		known[id]=true
 	if not known.has(game.me):return
 	var broken:=b.decode_u32(BREAKS)
@@ -263,8 +291,10 @@ func receive_state(b:PackedByteArray,game):
 		var fresh:bool=not game.players.has(id)
 		if fresh:game.add_player(id,bool(b[i+22]&2))
 		var p=game.players[id]
+		var packed_role:=b.decode_u16(i+1)
+		var hp:=packed_role&HP_MASK
 		if id==game.me:
-			if p.hp>b[i+2]:game.red=0.45
+			if p.hp>hp:game.red=0.45
 			if p.hits!=b[i+20]:game.hit=0.18
 		else:
 			p.yaw=b.decode_s16(i+10)/10000.0
@@ -279,7 +309,7 @@ func receive_state(b:PackedByteArray,game):
 		if id==game.me and p.team!=side:
 			game.tactics.reset()
 			if not first:game.transfer_time=3.0
-		if id==game.me and (first or reset or p.team!=side or (p.hp==0 and b[i+2]>0 and not (b[i+22]&4))):
+		if id==game.me and (first or reset or p.team!=side or (p.hp==0 and hp>0 and not (b[i+22]&4))):
 			game.yaw=b.decode_s16(i+10)/10000.0
 			game.pitch=0
 		if p.team!=side or reset:
@@ -292,8 +322,8 @@ func receive_state(b:PackedByteArray,game):
 			p.saves=0
 			p.on_point=0
 		p.team=side
-		p.role=b[i+1]
-		p.hp=b[i+2]
+		p.role=packed_role>>HP_BITS
+		p.hp=hp
 		p.ammo=b[i+3]
 		p.reserve=b[i+24]
 		p.chest=int(b[i+25])-1
@@ -307,10 +337,21 @@ func receive_state(b:PackedByteArray,game):
 		p.action=b[i+17]*0.1
 		p.aid=b[i+18]*0.1
 		p.remote_floor=b[i+28]
-		p.grenade_cd=b[i+32]*0.1
-		p.shield=b[i+33]
-		p.healing=b[i+34]
-		p.mark_cd=b[i+35]*0.1
+		p.secondary_cd=b[i+32]*0.1
+		p.shield=b[i+33] if p.role==1 else 0
+		p.armor=b[i+34] if p.role==1 else 0
+		p.healing=b[i+34] if p.role==0 else 0
+		p.dash=b[i+33]*0.01 if p.role==0 else 0.0
+		if p.dash>0:p.dash_dir=Vector3.BACK.rotated(Vector3.UP,b[i+35]*TAU/256)
+		p.cloak=b[i+33]*0.1 if p.role==2 else 0.0
+		p.reveal=b[i+34]*0.1 if p.role==2 else 0.0
+		p.mark_cd=b[i+35]*0.1 if p.role==2 else 0.0
+		p.quiet=b[i+33]*0.1 if p.role==Soldier.TRAVERSE else 0.0
+		p.vault=b[i+34]*0.01 if p.role==Soldier.TRAVERSE else 0.0
+		p.ambush=int(b[i+35]) if p.role==Soldier.TRAVERSE and p.vault<=0 else 0
+		if p.vault>0:
+			p.vault_dir=Vector3.BACK.rotated(Vector3.UP,b[i+35]*TAU/256)
+			p.velocity.y=8.35-20*(Soldier.VAULT_TIME-p.vault)
 		p.swing=b[i+36]*0.01
 		p.swing_pitch=b.decode_s8(i+37)/80.0
 		if p.shots!=b[i+19] and not first and not fresh and not reset:

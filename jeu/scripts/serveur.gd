@@ -59,7 +59,7 @@ func reject(peer,reason:=33):
 	peer.peer_disconnect_later()
 
 func validate(peer,bin:PackedByteArray):
-	if bin.size()!=65 or bin[64]>2 or not bin.slice(0,64).get_string_from_ascii().is_valid_hex_number(false):
+	if bin.size()!=65 or bin[64]>=game.ROLES.size() or not bin.slice(0,64).get_string_from_ascii().is_valid_hex_number(false):
 		reject(peer)
 		return
 	clients[peer].role=int(bin[64])
@@ -111,7 +111,7 @@ func poll():
 				elif info.slot==0:
 					if event[3]==0 and info.req==null:validate(peer,b)
 					else:reject(peer)
-				elif event[3]==1 and b.size()==Link.INPUT_SIZE and b[11]==Link.VERSION and b[8]<3:
+				elif event[3]==1 and b.size()==Link.INPUT_SIZE and b[11]==Link.VERSION and b[8]<game.ROLES.size():
 					# La place vient uniquement de la session authentifiée.
 					b[0]=info.slot
 					codec.receive_input(b,game.players)

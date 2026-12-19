@@ -10,10 +10,12 @@ func reset():
 
 func enemy(p:Soldier)->Soldier:
 	var best:Soldier
-	var limit:float=55.0 if game.duel() else [26.0,24.0,38.0][p.role]
+	var limit:float=55.0 if game.duel() else [26.0,24.0,38.0,24.0][p.role]
 	for q:Soldier in game.players.values():
-		if q.team==p.team or q.hp<=0 or q.safe>0:continue
+		if q.team==p.team or q.hp<=0 or q.safe>0 or q.cloak>0:continue
 		var dist:=p.position.distance_to(q.position)
+		# Un infiltré reste visible devant soi, même en pas feutrés.
+		if (q.quiet>0 or q.ambush==p.slot) and p.aim().dot(p.position.direction_to(q.position))<0.25:continue
 		if p.enemy_id==q.slot:dist*=0.75
 		if dist<limit and game.tactics.sees(p.eye(),q.eye()-Vector3.UP*0.38):
 			best=q
@@ -71,6 +73,11 @@ func route(p:Soldier)->Array[Vector3]:
 			p.lookout=path.size()
 			path.append(Vector3(offset,0,29+offset*2))
 		path.append(Vector3(offset,0,19))
+		if game.duel():
+			path.append(Vector3(0,0,14))
+			path.append(Vector3(branch*10.4,0,10))
+			path.append(Vector3(branch*10.4,0,-6.55))
+			path.append(Vector3(0,0,-6.55))
 	else:
 		# Une partie du groupe contourne l'abri par l'extérieur.
 		var outside:=p.spawn_lane%5 in [2,3]
@@ -108,6 +115,12 @@ func approach(p:Soldier)->Vector3:
 	var lane:=p.spawn_lane
 	# Deux renforts par voie, répartis entre les trois rôles dans chaque camp.
 	var push:bool=game.held==1-p.team and (p.team_size==3 or lane%5 in [1,3])
+	if p.team_size==3 and not game.duel() and p.role!=1:
+		# Relayer le défenseur au lieu d'attendre que l'adversaire marque.
+		var guard_alive:=false
+		for ally:Soldier in game.players.values():
+			if ally.team==p.team and ally.role==1 and ally.hp>0:guard_alive=true
+		if not guard_alive:push=true
 	while p.phase<p.route.size():
 		var step:=p.route[p.phase]
 		# Une Vigie garde sa position d'appui jusqu'au besoin de renforts.
@@ -121,6 +134,10 @@ func approach(p:Soldier)->Vector3:
 	var wing:=p.wing()
 	var branch:=p.flank if wing==0 else wing
 	if not push:
+		if p.role==Soldier.TRAVERSE and wing!=0 and p.phase==p.route.size():
+			var behind:=Vector3(branch*6.4,0,14-side*3.5)
+			if p.position.distance_to(behind)>1.4:return behind
+			p.phase+=1
 		if p.role==2:
 			if wing!=0:return Vector3(wing*(8.7+lane%3),0,14+side*4.8)
 			return Vector3(branch*5.8,0,14+side*4.8)
@@ -162,7 +179,7 @@ func face(p:Soldier,target:Vector3):
 	p.pitch=asin(clampf(dir.y,-1,1))
 
 func throw_at(p:Soldier,target:Vector3)->bool:
-	if p.grenade_cd>0 or p.action>0 or p.reload_time>0 or p.next_shot>0.15:return false
+	if p.secondary_cd>0 or p.action>0 or p.reload_time>0 or p.next_shot>0.15:return false
 	var key:=p.team*3+p.role
 	if game.session_time<throws.get(key,0.0):return false
 	var delta:=target-p.eye()
@@ -171,14 +188,20 @@ func throw_at(p:Soldier,target:Vector3)->bool:
 	var t:float=dist/game.Tactics.SPEED
 	# Compenser le poids et l'impulsion verticale initiale du lancer.
 	face(p,target+Vector3.UP*(0.5*game.Tactics.GRAVITY*t*t-game.Tactics.LIFT*t))
-	p.keys|=Soldier.GRENADE
+	p.keys|=Soldier.SECONDARY
 	throws[key]=game.session_time+[7.0,4.0,6.0][p.role]
 	return true
 
 func think(p:Soldier):
 	p.keys=0
 	p.move=Vector2.ZERO
-	if p.hp<=0:return
+	if p.hp<=0 or p.vault>0:return
+	if p.ambush:
+		var victim:Soldier=game.players.get(p.ambush)
+		if victim:
+			face(p,victim.eye()-Vector3.UP*0.16)
+			if p.position.distance_to(victim.position)>1:move_to(p,victim.position)
+		return
 	for d in game.tactics.devices.values():
 		if d.kind!=1 or d.deployed or d.time>0.85 or (d.team==p.team and d.owner!=p.slot):continue
 		var away:Vector3=p.position-d.pos
@@ -206,13 +229,13 @@ func think(p:Soldier):
 	var fallen:Soldier=rescue(p) if p.role==0 else null
 	if fallen:
 		goal=fallen.position
-		if p.position.distance_to(goal)>3 and not game.tactics.smoky(p.eye(),fallen.eye()):
-			if throw_at(p,goal):
-				move_to(p,goal)
-				return
+		if p.position.distance_to(goal)>6 and p.dash_charges()>0 and p.dash<=0:
+			move_to(p,goal)
+			p.keys|=Soldier.SECONDARY
+			return
 	elif p.role==0 and p.cooldown<=0 and p.reload_time<=0:
 		var q:Soldier=game.tactics.wounded(p)
-		if q and q.hp<=82:
+		if q and q.max_hp()-q.hp>=18:
 			if q!=p:face(p,q.eye()-Vector3.UP*0.35)
 			p.keys=16|Soldier.CHANNEL
 			return
@@ -232,6 +255,17 @@ func think(p:Soldier):
 		p.react=maxf(0,p.react-STEP)
 		face(p,target.eye()-Vector3.UP*0.38)
 		var dist:=p.position.distance_to(target.position)
+		if p.role==Soldier.TRAVERSE and p.reload_time<=0:
+			if dist<=Soldier.REACH and game.ambush_target(p):
+				p.keys=Soldier.MELEE
+				return
+			if dist<7 and target.aim().dot(target.position.direction_to(p.position))< -0.72:
+				if p.cooldown<=0:p.keys|=16
+				move_to(p,target.position)
+				return
+			if dist<1.35 and p.ammo==0:
+				p.keys=Soldier.MELEE
+				return
 		if p.role==1 and not game.duel() and p.ammo>0:
 			var cover:Soldier
 			for friend:Soldier in game.players.values():
@@ -244,14 +278,18 @@ func think(p:Soldier):
 				p.keys|=16
 			elif dist>7 and p.react<=0:throw_at(p,target.position)
 		if p.role==2:
-			if p.damaged>0 and p.cooldown<=0:
+			if not game.duel() and p.damaged>0 and p.cooldown<=0 and p.health_ratio()<0.4 and p.ammo==0:
 				p.keys|=16
 				p.flank*=-1
 			elif p.action<=0:
 				if dist>10 and not game.duel() and p.ammo>0 and p.phase>=p.route.size() and game.held!=1-p.team:goal=p.position
 				p.keys|=32
-				if p.mark_cd<=0 and p.focus>0 and p.focus<0.8:p.react=maxf(p.react,0.025)
-		if p.react<=0 and not p.keys&(16|Soldier.GRENADE) and p.action<=0:p.keys|=1
+				if not game.duel() and p.mark_cd<=0 and p.focus>0 and p.focus<0.8:p.react=maxf(p.react,0.025)
+		if p.role==0 and p.damaged>0 and p.dash_charges()==2 and dist<12:
+			p.move=Vector2(p.flank,0)
+			p.keys=Soldier.SECONDARY
+			return
+		if p.react<=0 and not p.keys&(16|Soldier.SECONDARY) and p.action<=0:p.keys|=1
 	else:
 		p.enemy_id=0
 		if p.phase==p.lookout and Vector2(p.position.x-goal.x,p.position.z-goal.z).length_squared()<4:
@@ -264,8 +302,10 @@ func think(p:Soldier):
 			if p.end_of_field()==1:p.move*=0.6
 			return
 		if p.end_of_field()==0 and p.phase<p.route.size() and p.position.distance_to(game.POINT)>10:p.keys|=2
-		if p.role==2 and p.safe<=0 and not p.keys&8:
+		if p.role==Soldier.TRAVERSE and p.safe<=0 and p.reload_time<=0:
+			if p.stuck>0.15 and p.secondary_cd<=0:p.keys|=Soldier.SECONDARY
+			elif p.cooldown<=0 and p.position.distance_to(game.POINT)<15:p.keys|=16
+		if p.role==2 and p.safe<=0 and p.secondary_cd<=0 and not p.keys&8:
 			if p.position.distance_to(game.POINT)<14 or p.phase==p.lookout:
-				var wing:=p.wing() if p.wing()!=0 else p.flank
-				throw_at(p,game.POINT+Vector3(wing*5.0,0,0))
+				p.keys|=Soldier.SECONDARY
 	move_to(p,goal)

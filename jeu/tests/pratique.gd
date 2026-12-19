@@ -50,12 +50,12 @@ func run():
 	for i in 250:game._physics_process(DT)
 	check(ally.hp==40,"Nouvelle cible à soigner")
 	hero.yaw=0
-	for i in 25:
+	for i in 80:
 		hero.keys=1
 		game.tick(hero,DT)
 	check(enemy.hp==0 and hero.kills==1,"Tirs depuis la ligne de départ")
 	for i in 130:game._physics_process(DT)
-	check(enemy.hp==100 and enemy.safe==0 and enemy.position.distance_to(Practice.START+Practice.TARGETS[2])<0.05,"Retour de la cible sans invulnérabilité")
+	check(enemy.hp==300 and enemy.armor==40 and enemy.safe==0 and enemy.position.distance_to(Practice.START+Practice.TARGETS[2])<0.05,"Retour de la cible sans invulnérabilité")
 	var before:=moving.position
 	var excursion:=0.0
 	for i in 60:
@@ -79,7 +79,7 @@ func run():
 	check(game.winner==-1 and game.held==-1 and game.score==[0.0,0.0],"Aucune manche ni capture")
 	game.leave()
 	await physics_frame
-	for role in [1,2]:
+	for role in [1,2,3]:
 		game.chosen=role
 		game.start_practice()
 		game._physics_process(DT)

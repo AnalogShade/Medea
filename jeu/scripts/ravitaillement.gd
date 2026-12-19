@@ -52,7 +52,7 @@ func animate(players:Dictionary,dt:float):
 			packs[i*Soldier.AMMO_TYPES.size()+role].visible=visible_inside and delay(i,role)<=0
 
 func delay(i:int,role:int)->float:
-	return delays[i*Soldier.AMMO_TYPES.size()+role]
+	return delays[i*Soldier.AMMO_TYPES.size()+Soldier.CALIBER[role]]
 
 func advance(dt:float):
 	for i in delays.size():
@@ -80,7 +80,7 @@ func interact(p:Soldier):
 		return
 	p.chest=-1
 	if delay(i,p.role)>0 or p.reserve>=2*p.capacity():return
-	delays[i*Soldier.AMMO_TYPES.size()+p.role]=WAIT
+	delays[i*Soldier.AMMO_TYPES.size()+Soldier.CALIBER[p.role]]=WAIT
 	p.last_gain=mini(p.capacity(),2*p.capacity()-p.reserve)
 	p.reserve+=p.last_gain
 	p.pickups=(p.pickups+1)%256

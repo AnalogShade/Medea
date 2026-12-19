@@ -21,7 +21,8 @@ var practice:Practice
 var breakables:=preload("res://scripts/destructibles.gd").new()
 var controls_map:=Bindings.new()
 const POINT:=Vector3(0,0.05,14)
-const ROLES:=["Suture","Rempart","Vigie"]
+const ROLES:=Soldier.ROLES
+var duel_role:=-1
 var graphics:=DisplayServer.get_name()!="headless"
 var players:Dictionary={}
 var me:=1
@@ -145,6 +146,9 @@ func stress():
 	for i in 250:await RenderingServer.frame_post_draw
 	print("STRESS ",players.size()," joueurs ",get_viewport().size," fps ",250000000.0/(Time.get_ticks_usec()-before))
 	if OS.has_feature("editor"):get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("res://../outils/stress.png"))
+	# Comme au retour au menu, arrêter les sons avant la fermeture du moteur.
+	leave()
+	await get_tree().create_timer(0.2).timeout
 	get_tree().quit()
 
 func capture():
@@ -259,7 +263,8 @@ func start(id:int,via_web:bool,size_per_team:=3):
 		for slot in Practice.TARGETS:add_player(slot,true)
 	elif not online:
 		for i in range(2,2*team_size+1):add_player(i,true)
-		if team_size>1:Teams.compose(self)
+		if team_size>1:Teams.opening(self)
+		else:players[2].change_role(chosen if duel_role<0 else duel_role)
 	if graphics:
 		ring.visible=not practice and team_size>1
 		wait_mouse_release=Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
@@ -301,7 +306,7 @@ func add_player(id:int,bot:bool):
 	var p:=Soldier.new()
 	p.setup(id,bot)
 	p.team_size=team_size
-	p.reverse_start=full_match and round_no%2==1
+	p.reverse_start=round_no%2==1
 	add_child(p)
 	players[id]=p
 	if id==me:p.role=chosen
@@ -311,7 +316,9 @@ func add_player(id:int,bot:bool):
 		yaw=p.yaw
 		pitch=0
 	elif not bot:p.since_input=101
-	if players.size()==30:print("ARENE 30 PLACES")
+	if players.size()==30:
+		if online and host and Teams.humans(self,0)+Teams.humans(self,1)==0:Teams.opening(self)
+		print("ARENE 30 PLACES")
 
 func retire(id:int):
 	tactics.forget(id)
@@ -356,7 +363,7 @@ func _unhandled_input(e):
 			"Sauter":buffered|=4
 			"Recharger":buffered|=8
 			"Capacité":buffered|=16
-			"Grenade":buffered|=Soldier.GRENADE
+			"Capacité secondaire":buffered|=Soldier.SECONDARY
 			"Corps à corps":buffered|=Soldier.MELEE
 			"Interagir / aider":buffered|=Soldier.INTERACT
 	if e is InputEventMouseMotion:
@@ -380,7 +387,7 @@ func controls(p:Soldier):
 	if controls_map.held("Viser"):p.keys|=32
 	if controls_map.held("Interagir / aider"):p.keys|=64
 	if controls_map.held("S’accroupir"):p.keys|=Soldier.CROUCH
-	if not host and net:net.pending_bits|=p.keys&(29|Soldier.INTERACT|Soldier.GRENADE|Soldier.MELEE)
+	if not host and net:net.pending_bits|=p.keys&(29|Soldier.INTERACT|Soldier.SECONDARY|Soldier.MELEE)
 
 func _physics_process(dt):
 	timer+=1
@@ -467,7 +474,10 @@ func new_round():
 	winner=-1
 	restart=0.0
 	for p in players.values():
-		p.reverse_start=full_match and round_no%2==1
+		p.reverse_start=round_no%2==1
+		# Après un aller-retour, alterner les flancs sans changer les rôles.
+		if team_size==3 and not practice and round_no%2==0 and p.spawn_lane in [5,10]:
+			p.spawn_lane=15-p.spawn_lane
 		p.reset_round()
 
 func control_point(dt:float):
@@ -536,10 +546,10 @@ func respawn(p:Soldier):
 func tick(p:Soldier,dt:float):
 	p.safe=maxf(0,p.safe-dt)
 	p.cooldown=maxf(0,p.cooldown-dt)
-	p.grenade_cd=maxf(0,p.grenade_cd-dt)
 	p.mark_cd=maxf(0,p.mark_cd-dt)
 	p.mark_time=maxf(0,p.mark_time-dt)
 	p.next_shot=maxf(0,p.next_shot-dt)
+	p.update_secondary(dt)
 	p.damaged=maxf(0,p.damaged-dt)
 	p.travel(dt)
 	if p.position.y< -8:
@@ -558,14 +568,26 @@ func tick(p:Soldier,dt:float):
 	p.advance_reload(dt)
 	var interact:=bool(p.keys&Soldier.INTERACT)
 	var requests:=p.keys
-	p.keys&=~(4|8|Soldier.INTERACT|Soldier.GRENADE|Soldier.MELEE)
+	p.keys&=~(4|8|Soldier.INTERACT|Soldier.SECONDARY|Soldier.MELEE)
+	if p.cloak>0 and requests&(1|Soldier.MELEE|Soldier.SECONDARY):
+		p.uncloak()
+		requests&=~Soldier.SECONDARY
+	if p.dash>0 or p.vault>0:
+		p.keys&=~16
+		return
 	if p.swing>0:
 		var before:=p.swing
 		p.swing=maxf(0,before-dt)
 		var impact:=Soldier.SWING-Soldier.CONTACT+0.00001
-		if before>impact:
-			var contact:=strike_target(p)
-			if p.swing<=impact:strike(p,contact)
+		if p.ambush:
+			var victim:=ambush_target(p)
+			if not victim or victim.slot!=p.ambush:
+				p.cancel_ambush()
+			elif p.swing<=impact:
+				p.ambush=0
+				tactics.damage(p,victim,victim.hp+victim.armor)
+		elif before>impact and p.swing<=impact:
+			strike(p,strike_target(p))
 		p.keys&=~16
 		return
 	if p.chest>=0 and supplies.nearest(p,true)!=p.chest:p.chest=-1
@@ -588,9 +610,14 @@ func tick(p:Soldier,dt:float):
 		return
 	p.aid=0
 	p.aiding=0
-	if requests&Soldier.MELEE and p.action<=0 and p.reload_time<=0:
+	if requests&Soldier.MELEE and p.reveal<=0 and p.action<=0 and p.reload_time<=0:
 		p.seeking_heal=false
 		p.swing=Soldier.SWING
+		p.quiet=0
+		var victim:=ambush_target(p)
+		if victim:
+			p.ambush=victim.slot
+			p.swing+=Soldier.AMBUSH_TIME-Soldier.CONTACT
 		p.swing_pitch=p.pitch
 		p.chest=-1
 		p.safe=0
@@ -605,9 +632,24 @@ func tick(p:Soldier,dt:float):
 		p.chest=-1
 		return
 	if interact and not ally_id:supplies.interact(p)
-	if requests&Soldier.GRENADE:tactics.launch(p)
+	if requests&Soldier.SECONDARY:tactics.secondary(p)
 	elif requests&8:p.begin_reload()
-	if p.keys&1 and p.next_shot<=0:fire(p)
+	if p.keys&1 and p.next_shot<=0.000001:fire(p)
+
+# La cible est choisie par le premier rayon visible, jamais par le client.
+# Le même contrôle sert à l'indication, au départ et pendant toute la prise.
+func ambush_target(p:Soldier)->Soldier:
+	if p.role!=Soldier.TRAVERSE or p.hp<=0 or p.vault>0 or p.aid>0 or p.reload_time>0:return null
+	var origin:=p.eye()
+	var hit:=ray(origin,origin+p.aim()*Soldier.REACH,[p.get_rid()],3)
+	var q=hit.get("collider")
+	if not q is Soldier or q.team==p.team or q.hp<=0 or q.safe>0:return null
+	var offset:Vector3=p.position-q.position
+	if offset.length_squared()>Soldier.REACH*Soldier.REACH:return null
+	offset.y=0
+	if offset.normalized().dot(Vector3.BACK.rotated(Vector3.UP,q.yaw))<0.70710678:return null
+	if tactics.barrier(origin,hit.position):return null
+	return q
 
 func strike_target(p:Soldier)->Dictionary:
 	var origin:=p.eye()
@@ -621,7 +663,7 @@ func strike_target(p:Soldier)->Dictionary:
 		for angle in [0.22,0.42,0.55,0.70,0.83,1.0,1.12,1.28]:
 			var dir:=-Basis.from_euler(Vector3(-angle,p.yaw,0)).z
 			var low:=ray(origin,origin+dir*Soldier.REACH,exclude,3)
-			if low and low.collider in breakables.obstacles:
+			if low and low.collider is StaticBody3D and low.collider in breakables.obstacles:
 				p.swing_pitch=-angle
 				return low
 	return hit_info
@@ -640,7 +682,12 @@ func strike(p:Soldier,hit_info:Dictionary):
 			breakables.smash(target)
 
 func fire(p:Soldier):
+	if p.cloak>0:
+		p.uncloak()
+		return
+	if p.reveal>0 or p.dash>0 or p.vault>0:return
 	if p.hp<=0 or p.ammo<=0 or p.reload_time>0 or p.action>0 or p.aid>0 or p.swing>0:return
+	p.quiet=0
 	p.shots+=1
 	p.ammo-=1
 	p.next_shot=Soldier.CADENCE[p.role]
@@ -664,7 +711,7 @@ func fire(p:Soldier):
 		return
 	if other.team==p.team or other.hp<=0 or other.safe>0:return
 	var headshot:bool=result.position.y-other.position.y>other.eye_height()-0.15
-	tactics.damage(p,other,Soldier.HEAD[p.role] if headshot else Soldier.BODY[p.role])
+	tactics.damage(p,other,p.bullet_damage(headshot,p.eye().distance_to(result.position)))
 
 func effect(p:Soldier):
 	if sounds:sounds.shot(p,p.slot==me)

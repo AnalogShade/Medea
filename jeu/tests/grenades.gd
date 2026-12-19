@@ -19,7 +19,7 @@ func ray(a:Vector3,b:Vector3,_exclude:Array,_mask:int)->Dictionary:
 func measure(p:Soldier,angle:float,minimum:float,maximum:float):
 	tactics.reset()
 	first_hit=-1
-	p.grenade_cd=0
+	p.secondary_cd=0
 	p.pitch=deg_to_rad(angle)
 	tactics.launch(p)
 	var d:Tactics.Device=tactics.devices[p.slot]
@@ -37,7 +37,13 @@ func _initialize():
 	p.slot=1
 	players[p.slot]=p
 	for role in 3:
+		tactics.reset()
 		p.role=role
+		if role!=1:
+			p.secondary_cd=0
+			tactics.launch(p)
+			if tactics.devices.has(p.slot):failures+=1
+			continue
 		measure(p,-30,2,6)
 		measure(p,0,20,26)
 		measure(p,10,32,39)

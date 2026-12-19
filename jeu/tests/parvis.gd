@@ -19,7 +19,7 @@ func check_routes(team_size:int,reverse:=false,reinforcements:=false):
 		p.bot=true
 		if reinforcements:game.respawn(p)
 		p.safe=15
-		p.grenade_cd=15
+		p.secondary_cd=15
 		p.cooldown=15
 	for frame in (600 if reinforcements else 840):
 		for p in game.players.values():
@@ -38,7 +38,7 @@ func check_routes(team_size:int,reverse:=false,reinforcements:=false):
 				print("Poste de Vigie non atteint ",p.slot," ",p.position," -> ",post)
 				failures+=1
 			continue
-		var reach:float=[9.0,5.0,13.0][p.role]
+		var reach:float=[9.0,5.0,13.0,9.0][p.role]
 		if p.position.distance_to(game.POINT)>=reach:
 			print("Robot bloqué ",p.slot," ",p.position)
 			failures+=1

@@ -2,7 +2,7 @@
 
 <p align="center">
   <strong>Un FPS tactique gratuit pour la communauté de <a href="https://louisconumerique.ca/">LouisCo Numérique</a></strong><br>
-  <a href="#le-point-a">Le point A</a> · <a href="#les-trois-rôles">Les trois rôles</a> · <a href="#mode-pratique">Mode pratique</a> · <a href="#commandes">Commandes</a> · <a href="#le-projet">Le projet</a>
+  <a href="#le-point-a">Le point A</a> · <a href="#les-quatre-rôles">Les quatre rôles</a> · <a href="#mode-pratique">Mode pratique</a> · <a href="#commandes">Commandes</a> · <a href="#le-projet">Le projet</a>
 </p>
 
 Sur le parvis du sanatorium de Tskaltubo, il reste sept mètres à parcourir jusqu’au point A. Rempart lève son bouclier. Suture a deux secondes pour le soigner. Pendant ce temps, qui surveille les escaliers ?
@@ -13,23 +13,26 @@ Sur le parvis du sanatorium de Tskaltubo, il reste sept mètres à parcourir jus
 
 | À la sortie du camp | À sept mètres du point A |
 | :--- | :--- |
-| ![Vue de Rempart au départ, entre deux conteneurs bleus face au sanatorium](docs/images/parvis.webp) | ![Suture soigne Rempart derrière son bouclier pendant qu’un fumigène couvre la droite](docs/images/point-a.webp) |
+| ![Vue de Rempart au départ face au sanatorium](docs/images/parvis.webp) | ![Suture soigne Rempart derrière son bouclier](docs/images/point-a.webp) |
 | Repère le marqueur **A** et choisis ton passage entre les conteneurs. | Entre dans le cercle avec ton équipe. La première à **100 points** gagne la manche. |
 
 En **3 contre 3**, un seul adversaire dans le cercle suffit à bloquer le score. En **15 contre 15**, ton équipe continue à marquer plus lentement si elle compte au moins deux joueurs de plus que l’autre dans le cercle. En **duel**, il suffit de mettre ton adversaire à terre.
 
-## Les trois rôles
+## Les quatre rôles
 
 | Rôle | Équipement | À essayer en partie |
 | :--- | :--- | :--- |
-| **Suture** · Médecin | Carabine compacte et fumigène | Masque une ligne de tir, puis relève un allié en 2 secondes. En duel, tu peux te rendre jusqu’à 30 PV. |
-| **Rempart** · Protection | Fusil de soutien et grenade à fragmentation | Avance devant ton équipe. Ton bouclier absorbe jusqu’à 250 points de dégâts pendant 5 secondes. Range-le pour tirer. |
-| **Vigie** · Reconnaissance | Fusil à lunette et détecteur | Garde un ennemi dans ta lunette pendant 0,8 seconde pour le signaler. Utilise le repli pour changer de poste. |
+| **Suture** · Médecin · 125 PV | Carabine compacte et deux charges de ruée | Franchis 6 m pour rejoindre un allié, relève-le en 2 s, puis utilise ta seconde charge pour te mettre à couvert. |
+| **Rempart** · Protection · 300 PV | Fusil de soutien et grenade à fragmentation | Ton bouclier personnel de 40 points absorbe 40 % des dégâts. Lève aussi le bouclier frontal de 250 points pour couvrir ton équipe pendant 5 s au maximum. |
+| **Vigie** · DPS · 175 PV | Fusil à lunette et camouflage | Garde un ennemi dans ta lunette pendant 0,8 s pour le signaler. Profite de 5 s de camouflage pour changer d’angle. Tu redeviens visible 0,5 s avant de pouvoir tirer. |
+| **Traverse** · Infiltration · 150 PV | Carabine silencieuse et couteau | Active les pas feutrés pendant 5 s ou franchis un obstacle bas. Dans le dos de ta cible, utilise **Corps à corps** et garde-la dans ta mire à moins de 1,45 m pendant 0,6 s. |
+
+**En 3 contre 3**, chaque camp commence avec Suture, Rempart et Vigie. Si tu choisis Traverse, il remplace Vigie des deux côtés. En duel, le robot joue ton rôle par défaut. Clique sur **Adversaire en duel** pour en essayer un autre.
 
 <details>
-<summary><strong>Voir le menu de sélection et la fiche de Suture</strong></summary>
+<summary><strong>Voir le menu de sélection et la fiche de Traverse</strong></summary>
 
-![Menu de Medea avec les trois rôles et le bouton Pratique sous Hors ligne](docs/images/menu.webp)
+![Menu de Medea avec les quatre rôles et le bouton Pratique sous Hors ligne](docs/images/menu.webp)
 
 </details>
 
@@ -39,12 +42,14 @@ Dans le menu, choisis **Suture**, puis **Hors ligne → Pratique**. Tu as tout t
 
 ![Salle de pratique vue par Suture, avec l’allié blessé et le coffre à gauche, une cible au centre et deux au fond](docs/images/pratique.webp)
 
+**Pour essayer le couteau**, choisis Traverse et contourne le Rempart à 10 m. Vise son dos. Quand « Égorger » apparaît, appuie sur **Corps à corps** (V par défaut). Si la cible se retourne, si tu perds le contact ou si tu subis des dégâts, la prise échoue. Une prise réussie met la cible à terre et permet à ses alliés de la relever selon les règles habituelles.
+
 **Premier défi** — Depuis la ligne de départ, touche la cible à 10 m, suis celle qui se déplace sur la droite, puis vise la plus éloignée, au fond à gauche. Essaie ensuite de rendre 60 PV à ton allié.
 
 | Soigner avec Suture | Faire le plein de munitions |
 | :--- | :--- |
 | ![Le soin a rendu 30 PV à l’allié, qui est maintenant à 70 PV](docs/images/soin.webp) | ![Coffre ouvert et lot de 30 munitions légères](docs/images/munitions.webp) |
-| À gauche, vise l’allié à **40 PV** sans tirer. Maintiens **Capacité** pendant 2 secondes en le gardant en vue. Il retrouve ses 100 PV, puis revient à 40 PV pour le prochain essai. | Après quelques tirs, recharge et approche-toi du coffre à gauche. Appuie sur **Interagir / aider** pour l’ouvrir, puis une seconde fois pour prendre les munitions. |
+| À gauche, vise l’allié à **40 PV** sans tirer. Maintiens **Capacité** pendant 2 secondes en le gardant en vue. Sa vie passe à 100 PV sur 175, puis revient à 40 PV pour le prochain essai. | Après quelques tirs, recharge et approche-toi du coffre à gauche. Appuie sur **Interagir / aider** pour l’ouvrir, puis une seconde fois pour prendre les munitions. |
 
 Maintiens **Bilan** pour consulter tes résultats. Pour essayer un autre rôle, ouvre le menu avec **Échap**, choisis **Quitter la partie**, puis relance la pratique.
 
@@ -57,7 +62,7 @@ Les touches ci-dessous correspondent aux réglages par défaut sur clavier QWERT
 | Se déplacer | W A S D | Tirer / viser | Clic gauche / droit |
 | Courir / s’accroupir | Ctrl / Maj | Recharger | R |
 | Sauter | Espace | Corps à corps | V |
-| Capacité | Q | Grenade | G |
+| Capacité | Q | Capacité secondaire | G |
 | Interagir / aider | E | Bilan | Tab |
 
 ## Le projet

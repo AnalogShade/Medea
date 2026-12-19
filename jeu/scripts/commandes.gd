@@ -6,7 +6,7 @@ const DEFAULTS:={
 	"Sauter":KEY_SPACE, "S’accroupir":KEY_SHIFT, "Courir":KEY_CTRL,
 	"Tirer":-MOUSE_BUTTON_LEFT, "Viser":-MOUSE_BUTTON_RIGHT,
 	"Recharger":KEY_R, "Interagir / aider":KEY_E, "Capacité":KEY_Q,
-	"Qualité graphique":KEY_F3, "Grenade":KEY_G, "Bilan":KEY_TAB,
+	"Qualité graphique":KEY_F3, "Capacité secondaire":KEY_G, "Bilan":KEY_TAB,
 	"Corps à corps":KEY_V
 }
 const MOUSE:={-1:"Clic gauche",-2:"Clic droit",-3:"Clic milieu",-8:"Souris 4",-9:"Souris 5"}
@@ -19,8 +19,10 @@ func read():
 	if cfg.load(path)!=OK:return
 	var next:={}
 	for action in DEFAULTS:
-		if not cfg.has_section_key("commandes",action):continue
-		var key=cfg.get_value("commandes",action)
+		var saved:String=action
+		if action=="Capacité secondaire" and not cfg.has_section_key("commandes",action):saved="Grenade"
+		if not cfg.has_section_key("commandes",saved):continue
+		var key=cfg.get_value("commandes",saved)
 		if not key is int or not valid(key) or next.find_key(key)!=null:return
 		next[action]=key
 	# Conserver les anciennes affectations, même si G, Tab ou V est déjà pris.

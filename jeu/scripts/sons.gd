@@ -1,7 +1,7 @@
 extends Node
 
 const Soldier=preload("res://scripts/soldat.gd")
-const GUNS:=["carabine","soutien","precision"]
+const GUNS:=["carabine","soutien","precision","carabine"]
 const BUS:=&"Effets"
 const CLIPS:="res://audio/"
 
@@ -154,7 +154,9 @@ func play(key:String,own:bool,where:Vector3,db:float,reach:=20.0,pitch:=1.0,spre
 	player.play()
 
 func shot(p:Soldier,own:bool):
-	play(GUNS[p.role],own,p.eye(),-6.5 if own else -10.5,100, [1.075,0.92,1.0][p.role],0.023)
+	if p.role==Soldier.TRAVERSE:
+		play(GUNS[p.role],own,p.eye(),-14 if own else -23,27,1.23,0.025)
+	else:play(GUNS[p.role],own,p.eye(),-6.5 if own else -10.5,100,[1.075,0.92,1.0][p.role],0.023)
 	var state:Track=tracks.get(p.slot)
 	if state and state.brass<=0 and (own or p.position.distance_to(listener.global_position)<9):
 		state.brass=rng.randf_range(0.32,0.42)
@@ -172,7 +174,7 @@ func movement(p:Soldier,s:Track,own:bool,remote:bool,dt:float):
 		if s.grounded and jumped:
 			play("saut",own,p.position,-15)
 			if s.voice<=0 and s.reaction<=0:
-				play("effort"+str(p.role),own,p.eye(),-20,15,1,0.026)
+				play("effort"+str(p.role%3),own,p.eye(),-20,15,1,0.026)
 				s.voice=0.44
 		s.airborne+=dt
 		s.stride=0
@@ -181,13 +183,14 @@ func movement(p:Soldier,s:Track,own:bool,remote:bool,dt:float):
 			play("reception",own,p.position,-13 if s.airborne>0.44 else -18,24)
 		s.airborne=0
 		s.stride=0
-	elif p.is_moving and distance>0.003:
+	elif p.quiet<=0 and p.is_moving and distance>0.003:
 		var speed:=minf(distance/dt,9.8)
 		var length:=0.95 if p.crouched else clampf(0.96+0.108*speed,1.14,1.98)
 		s.stride+=minf(distance,dt*10)
 		if s.stride>=length:
 			s.stride-=length
 			var db:=-28.0 if p.crouched else clampf(-23+speed,-21,-15)
+			if p.cloak>0:db-=18
 			play("pas",own,p.position,db if own else db+2,11 if p.crouched else 22,0.91+speed*0.025,0.065)
 	else:
 		s.stride=0.48
@@ -210,7 +213,7 @@ func update_player(p:Soldier,s:Track,own:bool,remote:bool,dt:float):
 		s.reaction-=dt
 		if s.reaction<=0:
 			var kind:="terre" if p.hp==0 else "douleur"
-			play(kind+str(p.role),own,p.eye(),-12 if own else -10,35,1,0.028)
+			play(kind+str(p.role%3),own,p.eye(),-12 if own else -10,35,1,0.028)
 			s.voice=0.94
 	if own and p.hits!=s.hits:s.confirmation=0.059
 	if s.confirmation>0:
@@ -219,12 +222,13 @@ func update_player(p:Soldier,s:Track,own:bool,remote:bool,dt:float):
 	if p.hp<=0:return
 	movement(p,s,own,remote,dt)
 	if p.swing>s.swing+0.10:
-		play("lancer",own,p.eye(),-9,13,1.26)
-		if s.voice<=0:
-			play("effort"+str(p.role),own,p.eye(),-15,16,1.06)
+		if p.role==Soldier.TRAVERSE:play("lancer",own,p.eye(),-14,6,1.75)
+		else:play("lancer",own,p.eye(),-9,13,1.26)
+		if s.voice<=0 and p.role!=Soldier.TRAVERSE:
+			play("effort"+str(p.role%3),own,p.eye(),-15,16,1.06)
 			s.voice=0.5
 	var t:=p.reload_time
-	var speed:float=[1.07,0.91,1.0][p.role]
+	var speed:float=[1.07,0.91,1.0,1.14][p.role]
 	if t>0:
 		# Franchissements des mêmes seuils à 60 Hz et avec les temps réseau au dixième.
 		if s.reload>1.6 and t<=1.6:play("retrait",own,p.eye(),-12,17,speed)

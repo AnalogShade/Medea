@@ -21,6 +21,7 @@ func test():
 	for p in game.players.values():p.bot=false
 	var hero=game.players[1]
 	var other=game.players[2]
+	other.change_role(1)
 	var ally=game.players[3]
 	for i in range(4,7):game.players[i].position=Vector3(18,0,16)
 	hero.position=Vector3(0,0.1,18)
@@ -33,8 +34,10 @@ func test():
 	other.safe=0
 	hero.yaw=0
 	hero.pitch=0
-	for i in 4:game.fire(hero)
-	check(other.hp==0 and other.down>11 and hero.ammo==hero.capacity()-4,"Tir et mise à terre")
+	for i in 10:game.fire(hero)
+	check(other.hp==20 and other.armor==0,"Rempart encaisse dix tirs à la tête")
+	game.fire(hero)
+	check(other.hp==0 and other.down>11 and hero.ammo==hero.capacity()-11,"Tir et mise à terre")
 	other.position=Vector3(12,0,19)
 	ally.hp=0
 	ally.down=12
@@ -49,7 +52,7 @@ func test():
 	hero.yaw=0
 	hero.keys=8
 	for i in 113:game.tick(hero,1.0/60)
-	check(hero.ammo==hero.capacity() and hero.reserve==2*hero.capacity()-4,"Rechargement")
+	check(hero.ammo==hero.capacity() and hero.reserve==2*hero.capacity()-11,"Rechargement")
 	hero.position=Vector3(0,0.1,14)
 	game.control_point(1)
 	check(game.score[0]==3,"Capture")
@@ -87,7 +90,7 @@ func test():
 	game.fire(hero)
 	check(game.winner==0 and other.hp==0 and game.restart==2.0,"Duel fini au premier décès")
 	for i in 121:game._physics_process(1.0/60.0)
-	check(game.winner==-1 and hero.hp==100 and other.hp==100 and game.players.size()==2,"Reprise automatique en deux secondes")
+	check(game.winner==-1 and hero.hp==125 and other.hp==125 and other.armor==0 and game.players.size()==2,"Reprise automatique en deux secondes")
 	game.leave()
 	game.start(1,false,15)
 	check(not game.duel() and game.players.size()==30,"Entraînement complet avec 29 robots")

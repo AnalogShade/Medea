@@ -1,16 +1,17 @@
-extends Control
+extends "res://scripts/style_hud.gd"
 const Soldier=preload("res://scripts/soldat.gd")
 const Tactics=preload("res://scripts/tactique.gd")
 const MINT:=Color("83fad9")
+const AZURE:=Color("83d8ff")
 const AMBER:=Color("ffbc68")
 const RED:=Color("ff735d")
 const PAPER:=Color("fffdf3")
 const INK:=Color("0a151bed")
-const POWERS:=["Soin ciblé","Bouclier","Repli"]
-const CLASSES:=["MÉDECIN","PROTECTION","RECONNAISSANCE"]
-const GRENADES:=["Fumigène","Fragmentation","Détecteur"]
-const THROWS:=["Masque la vue pendant 5 s","Explose après 1,6 s","Signale les mouvements à 7 m"]
-const WEAPONS:=["Carabine compacte","Fusil de soutien","Fusil à lunette"]
+const POWERS:=["Soin ciblé","Bouclier","Repli","Pas feutrés"]
+const CLASSES:=["MÉDECIN","PROTECTION","DPS","INFILTRATION"]
+const SECONDARY:=["Ruée","Fragmentation","Camouflage","Franchir"]
+const DETAILS:=["6 m en 0,3 s, deux charges","Explose après 1,6 s","5 s, se dissipe au tir ou à l’impact","Face à un obstacle bas"]
+const WEAPONS:=["Carabine compacte","Fusil de soutien","Fusil à lunette","Carabine silencieuse"]
 var game
 var buttons:=[]
 var bold:=SystemFont.new()
@@ -21,6 +22,7 @@ var tip:=""
 var keys
 
 func _ready():
+	setup_hud()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	bold.font_names=["Bahnschrift","Arial"]
@@ -82,6 +84,7 @@ func _input(e):
 			"solo":game.start(1,false)
 			"practice":game.start_practice()
 			"full":game.start(1,false,15)
+			"rival":game.duel_role=(game.duel_role+2)%(game.ROLES.size()+1)-1
 			"duel":game.start(1,false,1)
 			"online":game.begin_online()
 			"resume":game.pause_match()
@@ -134,8 +137,9 @@ func draw_role(l:float,t:float,r:int):
 	panel(l,t,554,280,INK)
 	panel(l,t,4,280,MINT)
 	l+=19
-	txt(CLASSES[r],l,t+30,19,MINT,true)
-	txt("%s   ·   %d coups"%[WEAPONS[r],Soldier.CAPACITY[r]],l+214,t+30,18,PAPER,true)
+	txt("%s   ·   %d PV"%[CLASSES[r],Soldier.MAX_HP[r]],l,t+30,18,MINT,true)
+	var weapon:="%s   ·   %d coups"%[WEAPONS[r],Soldier.CAPACITY[r]]
+	txt(weapon,l+516-bold.get_string_size(weapon,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x,t+30,18,PAPER,true)
 	panel(l,t+43,516,1,Color("43515b"))
 	var gesture:="Maintiens" if r==0 else "Appuie"
 	role_line(l,t+80,"Capacité",POWERS[r]+"   ·   "+gesture,Soldier.ABILITY_DELAY[r])
@@ -145,16 +149,20 @@ func draw_role(l:float,t:float,r:int):
 			txt("Garde-le en vue pour lui rendre jusqu’à 60 PV en 2 s.",l,t+138,18)
 			txt("En duel, tu te soignes toi-même (30 PV maximum).",l,t+164,18)
 		1:
-			txt("Place-toi devant ton équipe, face aux tirs ennemis.",l,t+112,18)
-			txt("Le bouclier a 250 PV et dure jusqu’à 5 s.",l,t+138,18)
-			txt("Range-le d’un second appui avant de tirer ou de lancer.",l,t+164,18)
+			txt("Protection passive   ·   40 points, absorbe 40 % des dégâts.",l,t+112,17,AZURE)
+			txt("Bouclier frontal   ·   250 points pendant 5 s maximum.",l,t+138,18)
+			txt("Range-le d’un second appui pour tirer ou lancer la grenade.",l,t+164,17)
 		2:
 			txt("Déplace-toi plus vite pendant 3 s pour te mettre à l’abri.",l,t+112,18)
 			txt("Viser met fin au repli.",l,t+138,18)
 			role_line(l,t+172,"Viser","Vise un ennemi 0,8 s pour le signaler.")
+		Soldier.TRAVERSE:
+			txt("Pas silencieux pendant 5 s. Tir, coup ou dégâts y mettent fin.",l,t+113,17)
+			txt("La carabine perd en puissance au-delà de 10 m.",l,t+139,17)
+			role_line(l,t+172,"Corps à corps","Couteau  ·  De dos, reste au contact 0,6 s.")
 	panel(l,t+190,516,1,Color("43515b"))
 	role_line(l,t+223,"Interagir / aider","Maintiens %d s près d’un allié à terre pour le relever."%(2 if r==0 else 4))
-	role_line(l,t+262,"Grenade",GRENADES[r]+"   ·   "+THROWS[r],Soldier.GRENADE_DELAY[r])
+	role_line(l,t+262,"Capacité secondaire",SECONDARY[r]+"   ·   "+DETAILS[r],Soldier.SECONDARY_DELAY[r])
 
 func _draw():
 	buttons.clear()
@@ -190,11 +198,16 @@ func _draw():
 			button("back","ANNULER",l,t+398,450)
 		else:
 			var r:int=game.chosen
-			for i in 3:button(str(i),game.ROLES[i],l+188*i,t+125,178,i==r)
+			for i in game.ROLES.size():button(str(i),game.ROLES[i],l+141*i,t+125,131,i==r)
 			draw_role(l,t+192,r)
 			t+=157
 			button("online","JOUER EN LIGNE     /     15 × 15",l,t+331,554,true)
 			txt("HORS LIGNE",l,t+420,15,MINT,true)
+			var rival:="Même rôle" if game.duel_role<0 else str(game.ROLES[game.duel_role])
+			var selector:=Rect2(l+254,t+394,300,33)
+			buttons.append([selector,"rival"])
+			panel(selector.position.x,selector.position.y,300,33,Color("34575d") if selector.has_point(get_local_mouse_position()) else Color("213338ec"))
+			txt("Adversaire en duel   ·   "+rival+"   ›",l+404,t+416,17,PAPER,true,true)
 			button("practice","PRATIQUE",l,t+435,148)
 			button("duel","DUEL  1 × 1",l+158,t+435,156)
 			button("solo","3 × 3",l+324,t+435,100)
@@ -216,84 +229,122 @@ func _draw():
 	draw_hud(hero,team,w,h,x,y)
 
 func draw_practice(hero:Soldier,x:float,y:float):
-	panel(x-200,25,400,56,INK)
-	panel(x-200,25,4,56,MINT)
-	txt("PRATIQUE",x-180,60,21,MINT,true)
+	glass(x-213,25,426,56,28)
+	glow(Vector2(x-138,53),Vector2(150,54),JADE,0.16)
+	label_at("PRATIQUE",x-138,60,19,JADE,HORIZONTAL_ALIGNMENT_CENTER,true)
+	draw_line(Vector2(x-65,41),Vector2(x-65,65),Color("ffffff40"))
 	var count:="1 cible" if hero.kills==1 else "%d cibles"%hero.kills
-	txt("%s   ·   %d PV rendus"%[count,hero.restored],x-38,60,18,PAPER,true)
+	label_at("%s   ·   %d PV rendus"%[count,hero.restored],x+68,59,17,PAPER,HORIZONTAL_ALIGNMENT_CENTER)
 	if hero.hp<=0 or game.gear.scoped or hero.action>0:return
 	var key:String=keys.label("Interagir / aider")
 	if game.near_case>=0:
 		var verb:="Ouvrir le coffre"
 		if hero.chest>=0:
 			verb="Prendre les munitions" if hero.reserve<2*hero.capacity() and game.supplies.delay(hero.chest,hero.role)<=0 else "Fermer le coffre"
-		panel(x-162,y+114,324,35,INK)
-		txt("[%s]   %s"%[key,verb],x,y+138,19,AMBER,true,true)
+		badge("[%s]   %s"%[key,verb],x,y+131,AMBER,18)
 	elif hero.role==0 and hero.cooldown<=0 and not hero.keys&Soldier.CHANNEL:
 		txt("Vise l’allié et maintiens [%s] pour le soigner"%keys.label("Capacité"),x,111,19,MINT,true,true)
 
 func draw_score(team:int,x:float):
-	panel(x-178,25,356,65,INK)
-	panel(x-178,25,5,65,MINT)
-	panel(x+173,25,5,65,RED)
+	glass(x-198,24,396,62,31)
 	var points=game.score.duplicate()
 	if game.duel():
 		for q in game.players.values():points[q.team]=q.hp
-	txt("%03d"%points[team],x-120,69,33,MINT,true,true)
-	txt("%03d"%points[1-team],x+120,69,33,RED,true,true)
+	for side in [-1,1]:
+		var tone:=JADE if side<0 else CORAL
+		var value:int=points[team if side<0 else 1-team]
+		var c:=Vector2(x+side*134,55)
+		glow(c,Vector2(130,62),tone,0.24)
+		var angle:=PI if side<0 else 0.0
+		draw_arc(c+Vector2(side*33,0),24,angle-0.9,angle+0.9,24,tone,3,true)
+		label_at("%03d"%value,c.x-2,67,34,tone,HORIZONTAL_ALIGNMENT_CENTER,true)
+	var status:="NEUTRE"
+	var color:=AMBER
 	if game.players.size()==1:
-		txt("EN ATTENTE",x,64,17,PAPER,true,true)
+		status="EN ATTENTE"
+		color=PAPER
 	elif game.duel():
-		txt("PV",x,64,17,PAPER,true,true)
-	else:
-		var status:="NEUTRE"
-		if game.held==2:status="CONTESTÉ"
-		elif game.held in [0,1]:
-			status="ALLIÉ" if game.held==team else "ADVERSE"
-			if game.contested:status+="  +1,35/s"
-		txt(status,x,64,16,AMBER,true,true)
+		status="PV"
+		color=PAPER
+	elif game.held==2:status="CONTESTÉ"
+	elif game.held in [0,1]:
+		status="ALLIÉ" if game.held==team else "ADVERSE"
+		color=JADE if game.held==team else CORAL
+		if game.contested:status+="  +1,35/s"
+	label_at(status,x,61,16,color,HORIZONTAL_ALIGNMENT_CENTER)
 
 func draw_hud(hero:Soldier,team:int,w:float,h:float,x:float,y:float):
 	if game.transfer_time>0:
-		panel(x-248,101,496,37,INK)
-		txt("Changement d’équipe pour équilibrer les effectifs",x,126,18,MINT,true,true)
+		badge("Changement d’équipe pour équilibrer les effectifs",x,119,JADE,18)
 	var base:Vector3=game.POINT+Vector3.UP*2.4
 	var dist:float=hero.position.distance_to(game.POINT)
 	if game.ring.visible and not game.cam.is_position_behind(base) and dist>5:
 		var marker:Vector2=game.cam.unproject_position(base)
 		marker.x=clampf(marker.x,60,w-60)
-		marker.y=clampf(marker.y,140,h-140)
-		draw_circle(marker,18,INK)
-		draw_arc(marker,18,0,TAU,32,AMBER,2,true)
-		txt("A",marker.x,marker.y+7,20,AMBER,true,true)
-		txt("%d m"%dist,marker.x,marker.y+42,18,PAPER,true,true)
+		# Garder le viseur dégagé quand on pointe vers le centre de la zone.
+		marker.y=clampf(marker.y-66,140,h-180)
+		var opacity:=smoothstep(32,76,marker.distance_to(Vector2(x,y-14)))
+		glow(marker,Vector2(64,64),AMBER,0.38*opacity)
+		draw_circle(marker,19,Color(GLASS,GLASS.a*opacity),true,-1,true)
+		draw_arc(marker,18,0,TAU,48,Color(AMBER,opacity),2,true)
+		label_at("A",marker.x-1,marker.y+7,20,Color(AMBER,opacity),HORIZONTAL_ALIGNMENT_CENTER,true)
+		# Limiter le nombre de styles d’arrière-plan conservés en cache.
+		var bg:=Color(GLASS,GLASS.a*snappedf(opacity,0.05))
+		rounded(Rect2(marker.x-28,marker.y+22,56,24),12,bg)
+		label_at("%d m"%dist,marker.x,marker.y+40,16,Color(PAPER,opacity),HORIZONTAL_ALIGNMENT_CENTER)
+	draw_markers(hero,team)
+	draw_intel(hero,x,y)
+	draw_reticle(hero,x,y)
+	draw_loadout(hero,w,h,x,y)
+
+func draw_markers(hero:Soldier,team:int):
 	var labels:Array[Rect2]=[]
 	for p in game.players.values():
-		if p==hero:continue
-		var v:Vector3=p.eye()+Vector3.UP*0.55
+		if p==hero or (p.team!=team and p.cloak>0):continue
+		if p.hp<=0 and (p.team!=team or p.revived):continue
+		var v:Vector3=p.eye()+Vector3.UP*0.20
 		if game.cam.is_position_behind(v):continue
-		var critical:bool=p.team==team and hero.role==0 and (p.hp<55 and (p.hp>0 or not p.revived))
-		if not critical and not game.tactics.sees(hero.eye(),p.eye()):continue
-		var pt:Vector2=game.cam.unproject_position(v)
-		var box:=Rect2(pt-Vector2(22,12),Vector2(44,18))
-		if game.practice:box=Rect2(pt-Vector2(68,36),Vector2(136,42))
+		var critical:bool=p.team==team and hero.role==0 and p.health_ratio()<0.55
+		# Laisser la même marge au-dessus du casque, même à longue distance.
+		var pt:Vector2=game.cam.unproject_position(v).round()-Vector2(0,25)
+		var healing:bool=hero.healing==p.slot and p.hp>0
+		var named:bool=p.team==team and game.players.size()<=8
+		var width:=112 if game.practice else (84 if named else 42)
+		var half:=width/2
+		var box:=Rect2(pt-Vector2(27,9),Vector2(54,23))
+		if named or game.practice:box=Rect2(pt-Vector2(half+18,35),Vector2(width+36,49))
+		if p.hp<=0:box=Rect2(pt-Vector2(39,17),Vector2(78,34))
+		elif critical or healing:box=box.grow_individual(26,0,0,0)
+		if not box.intersects(Rect2(Vector2.ZERO,size)):continue
 		if labels.any(func(r):return r.intersects(box)):continue
+		if not critical and not game.tactics.sees(hero.eye(),p.eye()):continue
 		labels.append(box)
-		var col:=MINT if p.team==team else RED
-		if hero.healing==p.slot and p.hp>0:
-			draw_arc(pt+Vector2(0,38),23,-PI/2,TAU*p.hp/100.0-PI/2,40,MINT,3,true)
+		var col:=JADE if p.team==team else CORAL
 		if p.hp<=0:
-			if p.team==team and not p.revived:txt("+  %ds"%ceili(p.down),pt.x,pt.y,21,AMBER,true,true)
-		else:
-			if critical:txt("+",pt.x-29,pt.y+5,21,AMBER,true,true)
-			panel(pt.x-17,pt.y-4,34,6,INK)
-			panel(pt.x-16,pt.y-3,p.hp*0.32,4,col)
+			rounded(box.grow(-2),15,GLASS)
+			label_at("+  %d s"%ceili(p.down),pt.x,pt.y+6,17,AMBER,HORIZONTAL_ALIGNMENT_CENTER)
+			continue
+		if named or game.practice:
+			var title:String=game.ROLES[p.role]+" "+str(p.slot)
 			if game.practice:
-				var label:="ALLIÉ" if p.team==team else "%d m"%roundi(hero.position.distance_to(p.position))
-				panel(pt.x-65,pt.y-34,130,25,INK)
-				txt("%s   ·   %d PV"%[label,p.hp],pt.x,pt.y-16,15,col,true,true)
-			elif p.team==team and game.players.size()<=8:txt(game.ROLES[p.role]+" "+str(p.slot),pt.x,pt.y-9,15,MINT,true,true)
-	draw_intel(hero,x,y)
+				var subject:="ALLIÉ" if p.team==team else "%d m"%roundi(hero.position.distance_to(p.position))
+				title="%s   ·   %d PV"%[subject,p.hp]
+			rounded(Rect2(pt-Vector2(half+14,33),Vector2(width+28,41)),13,GLASS,3,true)
+			label_at(title,pt.x,pt.y-13,15,col,HORIZONTAL_ALIGNMENT_CENTER)
+		else:
+			rounded(Rect2(pt-Vector2(24,6),Vector2(48,13 if p.armor>0 else 10)),6,INK,3,true)
+		if critical or healing:
+			var cross:=Vector2(box.position.x+13,pt.y-2)
+			draw_circle(cross,10,INK,true,-1,true)
+			draw_cross(cross,6,JADE if healing else AMBER)
+			if healing:
+				draw_arc(cross,11,-PI/2,TAU*p.health_ratio()-PI/2,32,JADE,2,true)
+		gauge(Rect2(pt.x-half,pt.y-4,width,5),p.health_ratio(),col,4)
+		if p.armor>0:gauge(Rect2(pt.x-half,pt.y+3,width,2),float(p.armor)/Soldier.ARMOR_MAX,AZURE,2)
+		var tip:=pt+Vector2(0,9 if named or game.practice or p.armor>0 else 6)
+		draw_colored_polygon([tip+Vector2(-5,0),tip+Vector2(5,0),tip+Vector2(0,5)],col)
+
+func draw_reticle(hero:Soldier,x:float,y:float):
 	if hero.hp>0 and hero.aid<=0 and hero.action<=0:
 		for i in 4:
 			var dir:=Vector2.RIGHT.rotated(PI*i/2)
@@ -305,35 +356,82 @@ func draw_hud(hero:Soldier,team:int,w:float,h:float,x:float,y:float):
 				draw_line(Vector2(x,y)+dir*9,Vector2(x,y)+dir*20,RED,3)
 		draw_circle(Vector2(x,y),3,Color.BLACK)
 		draw_circle(Vector2(x,y),2,MINT)
-	var a:=h-117
-	panel(50,a,310,82,INK)
-	txt("%d PV"%hero.hp,232,a+32,24,PAPER,true)
-	panel(68,a+50,270,10,Color("475256"))
-	panel(68,a+50,2.7*hero.hp,10,MINT if hero.hp>30 else RED)
+
+func draw_cross(c:Vector2,r:float,tone:Color):
+	var d:=r*0.68
+	rounded(Rect2(c.x-r,c.y-d/2,2*r,d),2,tone)
+	rounded(Rect2(c.x-d/2,c.y-r,d,2*r),2,tone)
+
+func draw_health(hero:Soldier,a:float):
+	var tone:=JADE if hero.health_ratio()>0.30 else CORAL
+	glass(40,a,344,94,22)
+	glow(Vector2(88,a+36),Vector2(100,82),tone,0.23)
+	draw_cross(Vector2(76,a+31),12,tone)
+	var value:=str(hero.hp)
+	label_at(value,99,a+46,44,PAPER if tone==JADE else tone,HORIZONTAL_ALIGNMENT_LEFT,true)
+	var end:=display.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,44).x+109
+	label_at("/ %d PV"%hero.max_hp(),end,a+43,17,SILVER)
+	label_at(game.ROLES[hero.role],363,a+40,21,PAPER,HORIZONTAL_ALIGNMENT_RIGHT,true)
+	gauge(Rect2(62,a+56,300,9),hero.health_ratio(),tone,9)
+	for i in range(1,4):
+		draw_line(Vector2(62+75*i,a+56),Vector2(62+75*i,a+65),Color("0d121999"),2)
+	if hero.role==1:
+		label_at("PROTECTION   %d / %d"%[hero.armor,Soldier.ARMOR_MAX],62,a+84,13,AZURE)
+		gauge(Rect2(216,a+77,146,4),float(hero.armor)/Soldier.ARMOR_MAX,AZURE,4)
+	else:
+		label_at(CLASSES[hero.role],62,a+84,13,tone)
+
+func draw_loadout(hero:Soldier,w:float,h:float,x:float,y:float):
+	var a:=h-126
+	draw_health(hero,a)
 	draw_ammo(hero,w,a)
-	txt(game.ROLES[hero.role].to_upper(),68,a+32,21,MINT,true)
-	draw_power(Vector2(x-172,a+41),hero.role,hero.cooldown,Soldier.ABILITY_DELAY[hero.role],POWERS[hero.role],hero.action)
+	glass(x-224,a+6,448,82,41)
+	draw_line(Vector2(x-14,a+26),Vector2(x-14,a+68),Color("ffffff40"))
 	var unavailable:=""
-	if hero.action>0:unavailable=["SOIN EN COURS","BOUCLIER LEVÉ","REPLI EN COURS"][hero.role]
+	if hero.swing>0:unavailable="AU CONTACT"
+	elif hero.vault>0:unavailable="FRANCHISSEMENT"
+	elif hero.action>0:unavailable=["SOIN EN COURS","BOUCLIER LEVÉ","REPLI EN COURS"][hero.role]
 	elif hero.reload_time>0:unavailable="RECHARGEMENT"
 	elif hero.aid>0:unavailable="RÉANIMATION"
-	draw_power(Vector2(x+40,a+41),hero.role+3,hero.grenade_cd,Soldier.GRENADE_DELAY[hero.role],GRENADES[hero.role],0,unavailable)
+	draw_power(Vector2(x-178,a+47),6 if hero.role==Soldier.TRAVERSE else hero.role,hero.cooldown,Soldier.ABILITY_DELAY[hero.role],POWERS[hero.role],maxf(hero.action,hero.quiet),unavailable)
+	var title:String=SECONDARY[hero.role]
+	var remaining:=hero.secondary_cd
+	if hero.role==0:
+		title+="   %d / 2"%hero.dash_charges()
+		if hero.dash_charges()==0:remaining-=Soldier.SECONDARY_DELAY[0]
+	draw_power(Vector2(x+29,a+47),7 if hero.role==Soldier.TRAVERSE else hero.role+3,remaining,Soldier.SECONDARY_DELAY[hero.role],title,maxf(hero.vault,maxf(hero.dash,hero.cloak)),unavailable,hero.role==0 and hero.dash_charges()>0)
+	if hero.hp>0 and game.winner<0:
+		for rival:Soldier in game.players.values():
+			if rival.ambush==hero.slot:
+				badge("DANS TON DOS",x,y-132,CORAL,17)
+				break
+	if hero.role==Soldier.TRAVERSE and hero.hp>0 and game.winner<0:
+		if hero.ambush:
+			var progress:=1.0-clampf((hero.swing-Soldier.SWING+Soldier.CONTACT)/Soldier.AMBUSH_TIME,0,1)
+			draw_arc(Vector2(x,y),23,-PI/2,TAU*progress-PI/2,36,AMBER,3,true)
+			badge("PRISE EN COURS",x,y-85,AMBER,16)
+		elif hero.swing<=0 and game.ambush_target(hero):
+			badge(keys.label("Corps à corps")+"   ·   ÉGORGER",x,y-85,AMBER,16)
+		elif hero.secondary_cd<=0 and hero.reload_time<=0 and hero.aid<=0 and hero.swing<=0 and not game.tactics.vault_direction(hero).is_zero_approx():
+			badge(keys.label("Capacité secondaire")+"   ·   FRANCHIR",x,y-85,JADE,16)
+	if hero.cloak>0 or hero.reveal>0:
+		badge("CAMOUFLAGE   %.1f s"%hero.cloak if hero.cloak>0 else "RETOUR VISIBLE",x,y-97,AZURE)
 	if hero.action>0:
 		var detail:String=["SOIN EN COURS","BOUCLIER   %d / 250"%hero.shield,"REPLI"][hero.role]
 		if hero.healing and game.players.has(hero.healing):detail+="   %d PV"%game.players[hero.healing].hp
-		txt(detail,x,y+80,20,MINT,true,true)
+		badge(detail,x,y+73,JADE,18)
 	elif hero.role==0 and hero.keys&Soldier.CHANNEL and game.winner<0 and not game.duel():
 		draw_heal_hint(hero,x,y)
 	elif hero.role==2 and game.gear.scoped:
 		txt("REPÉRAGE   %.1f s"%hero.mark_cd if hero.mark_cd>0 else "REPÉRAGE PRÊT",x,y+132,16,MINT,true,true)
 	if game.winner<0:
-		if hero.hp<=0:txt(("Renforts" if hero.revived else "À terre")+"   %d s"%ceili(hero.down),x,y+85,23,PAPER,true,true)
-		elif hero.aid>0:txt("Réanimation   %.1f s"%maxf(0,(2 if hero.role==0 else 4)-hero.aid),x,y+85,21,MINT,true,true)
+		if hero.hp<=0:badge(("Renforts" if hero.revived else "À terre")+"   %d s"%ceili(hero.down),x,y+78,PAPER,20)
+		elif hero.aid>0:badge("Réanimation   %.1f s"%maxf(0,(2 if hero.role==0 else 4)-hero.aid),x,y+78,JADE,18)
 		elif hero.chest>=0:draw_stock(hero)
 		elif hero.reserve==0 and game.near_case<0:draw_supply_marker(hero,x,y)
 	if game.winner>=0 and game.duel():
 		panel(0,y-100,w,200,INK)
-		txt("VICTOIRE" if game.winner==team else "DÉFAITE",x,y,66,PAPER,true,true)
+		txt("VICTOIRE" if game.winner==hero.team else "DÉFAITE",x,y,66,PAPER,true,true)
 		txt("Prochaine manche dans %d s"%ceili(game.restart),x,y+47,24,MINT,true,true)
 
 
@@ -346,19 +444,25 @@ func draw_heal_hint(hero:Soldier,x:float,y:float):
 		hint="Allié à terre   ·   Maintiens [%s] pour le relever"%keys.label("Interagir / aider")
 	elif hero.keys&1:hint="Arrête de tirer, puis relance le soin"
 	elif game.host and not hero.seeking_heal:hint="Relâche puis maintiens la capacité"
-	txt(hint,x,y+80,19,AMBER,true,true)
+	badge(hint,x,y+73,AMBER,18)
 
-func draw_ammo(p,w:float,a:float):
-	var l:=w-350
-	panel(l,a,300,82,INK)
-	txt("%02d"%p.ammo,l+16,a+59,50,RED if not p.ammo else (AMBER if p.ammo<=maxi(1,p.capacity()/6) else PAPER),true)
-	txt(Soldier.AMMO_TYPES[p.role].to_upper(),l+106,a+28,17,MINT,true)
-	txt("RÉSERVE",l+106,a+55,15,PAPER,true)
-	txt("%02d"%p.reserve,l+222,a+52,32,AMBER if not p.reserve else PAPER,true)
-	panel(l+14,a+70,272,4,Color("475256"))
+func draw_ammo(p:Soldier,w:float,a:float):
+	var l:=w-332
+	var tone:=CORAL if p.ammo==0 else (AMBER if p.ammo<=maxi(1,p.capacity()/6) else JADE)
+	glass(l,a,292,94,22)
+	glow(Vector2(l+44,a+38),Vector2(96,84),tone,0.23)
+	for i in 3:
+		var base:=Vector2(l+22+9*i,a+46)
+		rounded(Rect2(base-Vector2(0,21),Vector2(6,21)),3,tone)
+		rounded(Rect2(base+Vector2(0,1),Vector2(6,3)),1,tone)
+	label_at("%02d"%p.ammo,l+58,a+54,48,PAPER if tone==JADE else tone,HORIZONTAL_ALIGNMENT_LEFT,true)
+	label_at(Soldier.AMMO_TYPES[Soldier.CALIBER[p.role]],l+270,a+35,21,PAPER,HORIZONTAL_ALIGNMENT_RIGHT,true)
+	label_at("RÉSERVE",l+224,a+57,14,SILVER,HORIZONTAL_ALIGNMENT_RIGHT)
+	label_at("%02d"%p.reserve,l+270,a+58,22,AMBER if not p.reserve else PAPER,HORIZONTAL_ALIGNMENT_RIGHT,true)
+	var track:=Rect2(l+22,a+70,248,7)
 	if p.reload_time>0:
-		panel(l+14,a+70,272*(1-p.reload_time/Soldier.RELOAD_SECONDS),4,AMBER)
-	else:panel(l+14,a+70,272.0*p.ammo/p.capacity(),4,MINT if p.ammo>5 else AMBER)
+		gauge(track,1-p.reload_time/Soldier.RELOAD_SECONDS,AMBER)
+	else:gauge(track,float(p.ammo)/p.capacity(),tone)
 	if p.hp<=0:return
 	var status:=""
 	if p.reload_time>0:status="RECHARGEMENT   %.1f s"%p.reload_time
@@ -366,8 +470,8 @@ func draw_ammo(p,w:float,a:float):
 	elif p.reserve==0:status="À SEC" if p.ammo==0 else "RÉSERVE VIDE"
 	elif p.ammo==0:status="CHARGEUR VIDE"
 	if status:
-		panel(l,a-39,300,32,INK)
-		txt(status,l+150,a-16,17,MINT if game.gain_time>0 else AMBER,true,true)
+		glass(l,a-42,292,34)
+		label_at(status,l+146,a-19,16,JADE if game.gain_time>0 else AMBER,HORIZONTAL_ALIGNMENT_CENTER)
 
 func draw_stock(p):
 	var pos:Vector3=game.supplies.spots[p.chest]+Vector3.UP*0.78
@@ -375,10 +479,9 @@ func draw_stock(p):
 	var pt:Vector2=game.cam.unproject_position(pos)
 	var wait:float=game.supplies.delay(p.chest,p.role)
 	var count:=mini(p.capacity(),2*p.capacity()-p.reserve)
-	var label:String=Soldier.AMMO_TYPES[p.role]+("   %d s"%ceili(wait) if wait>0 else "   +%d"%count)
+	var label:String=Soldier.AMMO_TYPES[Soldier.CALIBER[p.role]]+("   %d s"%ceili(wait) if wait>0 else "   +%d"%count)
 	if count==0:label="Réserve pleine"
-	panel(pt.x-85,pt.y-17,170,34,INK)
-	txt(label,pt.x,pt.y+6,18,MINT if wait<=0 and count else AMBER,true,true)
+	badge(label,pt.x,pt.y,JADE if wait<=0 and count else AMBER)
 
 func draw_supply_marker(p,x:float,y:float):
 	var i:int=game.supplies.nearest(p,false)
@@ -390,8 +493,7 @@ func draw_supply_marker(p,x:float,y:float):
 		pt=game.cam.unproject_position(pos)
 		pt.x=clampf(pt.x,98,2*x-98)
 		pt.y=clampf(pt.y,135,2*y-285)
-	panel(pt.x-72,pt.y-17,144,34,INK)
-	txt("COFFRE  %d m"%ceili(pos.distance_to(p.position)),pt.x,pt.y+6,17,AMBER,true,true)
+	badge("COFFRE  %d m"%ceili(pos.distance_to(p.position)),pt.x,pt.y,AMBER)
 
 func draw_scope(center:Vector2,radius:float):
 	var wall:=size.length()
@@ -406,37 +508,51 @@ func draw_scope(center:Vector2,radius:float):
 			var half:=axis.orthogonal()*(6 if i%2==0 else 3)
 			draw_line(tick-half,tick+half,Color.BLACK,1.5,true)
 
-func draw_power(c:Vector2,kind:int,remaining:float,delay:float,title:String,active:float,unavailable:=""):
-	var tone:=AMBER if active>0 else (MINT if remaining<=0 else PAPER)
+func draw_power(c:Vector2,kind:int,remaining:float,delay:float,title:String,active:float,unavailable:="",spare_charge:=false):
+	var tone:=AMBER if active>0 else (JADE if remaining<=0 else SILVER)
 	var status:="%.1f s"%active if active>0 else ("%.1f s"%remaining if remaining>0 else "DISPONIBLE")
-	if remaining<=0 and unavailable:
+	if spare_charge and active<=0 and remaining>0:
+		tone=JADE
+		status="+1 dans %.1f s"%remaining
+	if (remaining<=0 or spare_charge) and unavailable and active<=0:
 		status=unavailable
 		tone=AMBER
-	panel(c.x-36,c.y-41,202,82,INK)
-	draw_arc(c,25,0,TAU,48,Color("43515b"),3,true)
-	draw_arc(c,25,-PI/2,TAU*(1-remaining/delay)-PI/2,48,tone,3,true)
+	glow(c,Vector2(84,84),tone,0.36 if tone!=SILVER else 0.1)
+	draw_circle(c,25,Color(tone,0.08),true,-1,true)
+	draw_arc(c,26,0,TAU,64,Color("ffffff35"),2,true)
+	var progress:=clampf(1-remaining/delay,0,1)
+	if progress>0:
+		draw_arc(c,26,-PI/2,TAU*progress-PI/2,64,tone,2,true)
+		if progress<1:draw_circle(c+Vector2.UP.rotated(TAU*progress)*26,3,tone,true,-1,true)
 	# Un pictogramme par équipement, sans rappel de touche en partie.
 	match kind:
 		0:
-			draw_line(c-Vector2(12,0),c+Vector2(12,0),tone,6)
-			draw_line(c-Vector2(0,12),c+Vector2(0,12),tone,6)
+			draw_cross(c,12,tone)
 		1:
 			draw_polyline([c+Vector2(0,-13),c+Vector2(11,-9),c+Vector2(9,5),c+Vector2(0,13),c+Vector2(-9,5),c+Vector2(-11,-9),c+Vector2(0,-13)],tone,2.5,true)
 		2:
 			for i in [-5,5]:draw_polyline([c+Vector2(i-6,-9),c+Vector2(i+3,0),c+Vector2(i-6,9)],tone,3,true)
 		3:
-			for i in [-7,0,7]:draw_polyline([c+Vector2(-11,i),c+Vector2(-4,i-2),c+Vector2(4,i+2),c+Vector2(11,i)],tone,2,true)
+			for i in [-5,0,5]:draw_line(c+Vector2(-14,i),c+Vector2(5-abs(i),i),tone,2,true)
+			draw_polyline([c+Vector2(4,-10),c+Vector2(14,0),c+Vector2(4,10)],tone,3,true)
 		4:
 			draw_arc(c+Vector2(0,3),9,0,TAU,20,tone,2,true)
 			draw_line(c+Vector2(0,-6),c+Vector2(0,-12),tone,5)
 			draw_line(c+Vector2(0,-11),c+Vector2(10,-11),tone,2)
 		5:
-			draw_circle(c,3,tone)
-			for i in [8,14]:
-				draw_arc(c,i,-0.85,0.85,18,tone,2,true)
-				draw_arc(c,i,PI-0.85,PI+0.85,18,tone,2,true)
-	txt(title,c.x+38,c.y-3,17,PAPER,true)
-	txt(status,c.x+38,c.y+19,15,tone,true)
+			draw_polyline([c+Vector2(-15,0),c+Vector2(0,-9),c+Vector2(15,0),c+Vector2(0,9),c+Vector2(-15,0)],tone,2,true)
+			draw_circle(c,4,tone)
+			draw_line(c+Vector2(-11,12),c+Vector2(11,-12),tone,3,true)
+		6:
+			for side in [-1,1]:
+				var step:=c+Vector2(side*6,side*4)
+				draw_line(step+Vector2.UP*5,step+Vector2.DOWN*2,tone,6,true)
+				draw_circle(step+Vector2.DOWN*8,2.5,tone)
+		7:
+			draw_line(c+Vector2(-14,9),c+Vector2(14,9),tone,3,true)
+			draw_polyline([c+Vector2(-14,1),c+Vector2(-4,-10),c+Vector2(4,-10),c+Vector2(13,0),c+Vector2(13,-8)],tone,2.5,true)
+	label_at(title,c.x+40,c.y-2,18,PAPER,HORIZONTAL_ALIGNMENT_LEFT,true)
+	label_at(status,c.x+40,c.y+19,14,tone)
 
 func draw_intel(hero,x:float,y:float):
 	for p in game.players.values():

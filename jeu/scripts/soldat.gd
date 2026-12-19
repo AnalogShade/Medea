@@ -1,7 +1,11 @@
 extends CharacterBody3D
 
+const TRAVERSE:=3
+const ROLES:=["Suture","Rempart","Vigie","Traverse"]
+# Traverse et Suture prennent les mêmes munitions légères.
+const CALIBER:=[0,1,2,0]
 const AMMO_TYPES:=["Légères","Soutien","Précision"]
-const CAPACITY:=[30,40,5]
+const CAPACITY:=[30,40,5,24]
 # Les trois premières places desservent trois voies. Décaler les suivantes
 # pour répartir aussi les rôles des robots (cycle de trois) entre les voies.
 const DEPLOYMENT:=[0,5,10, 6,11,1, 12,2,7, 3,8,13, 9,14,4]
@@ -13,14 +17,26 @@ const TERRACE_REINFORCEMENTS:=[
 	Vector3(-1.5,5.9,-7.2),Vector3(1.5,5.9,-7.2),Vector3(-3.0,5.9,-7.6),
 	Vector3(3.0,5.9,-7.6),Vector3(0,5.9,-7.6)
 ]
-const BODY:=[18,26,55]
-const HEAD:=[32,50,100]
-const CADENCE:=[0.115,0.13,1.1]
-const ABILITY_DELAY:=[8.0,18.0,12.0]
-const GRENADE_DELAY:=[22.0,25.0,24.0]
-const GRENADE:=512
+const BODY:=[18,22,55,20]
+const HEAD:=[32,40,100,40]
+const CADENCE:=[0.115,0.13,1.1,0.10]
+const ABILITY_DELAY:=[8.0,18.0,12.0,16.0]
+const MAX_HP:=[125,300,175,150]
+const ARMOR_MAX:=40
+const ARMOR_RATIO:=0.40
+const ARMOR_WAIT:=6.0
+const ARMOR_RATE:=8.0
+const DASH_TIME:=0.30
+const DASH_DISTANCE:=6.0
+const CLOAK_TIME:=5.0
+const REVEAL_TIME:=0.5
+const SECONDARY_DELAY:=[10.0,25.0,22.0,9.0]
+const SECONDARY:=512
 const CHANNEL:=1024
 const MELEE:=2048
+const SILENCE:=5.0
+const VAULT_TIME:=0.8
+const AMBUSH_TIME:=0.6
 const SWING:=0.6
 const CONTACT:=0.2
 const REACH:=1.45
@@ -42,7 +58,14 @@ var team_size:=3
 var bot:=false
 var role:=0
 var role_set:=false
-var hp:=100
+var hp:int=MAX_HP[0]
+var armor:=0
+var armor_wait:=0.0
+var armor_fraction:=0.0
+var dash:=0.0
+var dash_dir:=Vector3.ZERO
+var cloak:=0.0
+var reveal:=0.0
 var ammo:=0
 var reserve:=0
 var reload_time:=0.0
@@ -57,11 +80,15 @@ var down:=0.0
 var revived:=false
 var safe:=0.0
 var ability_seq:=0
-var grenade_seq:=0
+var secondary_seq:=0
 var melee_seq:=0
+var quiet:=0.0
+var vault:=0.0
+var vault_dir:=Vector3.FORWARD
+var ambush:=0
 var swing:=0.0
 var swing_pitch:=0.0
-var grenade_cd:=0.0
+var secondary_cd:=0.0
 var shield:=0
 var seeking_heal:=false
 var healing:=0
@@ -117,6 +144,91 @@ var clip:=""
 var choice:=-1
 var walk:=0.0
 var is_moving:=false
+var camouflaged:=false
+var hidden_meshes:={}
+
+func bullet_damage(headshot:bool,distance:float)->int:
+	var raw:int=HEAD[role] if headshot else BODY[role]
+	if role==TRAVERSE:
+		return roundi(raw*lerpf(1.0,0.43,smoothstep(10,30,distance)))
+	if role==1:
+		return roundi(raw*lerpf(1.0,0.65,smoothstep(15,38,distance)))
+	return raw
+
+func cancel_ambush():
+	if ambush:
+		ambush=0
+		swing=0
+		next_shot=maxf(next_shot,0.3)
+
+func max_hp()->int:
+	return MAX_HP[role]
+
+func health_ratio()->float:
+	return float(hp)/max_hp()
+
+# Un robot peut changer de rôle pendant une partie. Conserver la proportion
+# de vie restante sans relever un joueur à terre ni relancer son apparition.
+func change_role(next:int):
+	if role!=next:
+		var ratio:=health_ratio()
+		role=next
+		hp=maxi(1,roundi(ratio*max_hp())) if hp>0 else 0
+		reset_protection()
+		secondary_cd=0
+		mark_time=0
+		mark_cd=0
+	refill()
+
+func reset_protection():
+	quiet=0
+	vault=0
+	ambush=0
+	swing=0
+	armor=ARMOR_MAX if role==1 and hp>0 else 0
+	armor_wait=0
+	armor_fraction=0
+	dash=0
+	cloak=0
+	reveal=0
+
+func absorb(amount:int)->int:
+	if role!=1:return amount
+	armor_wait=ARMOR_WAIT
+	armor_fraction=0
+	var prevented:=mini(armor,roundi(amount*ARMOR_RATIO))
+	armor-=prevented
+	blocked+=prevented
+	return amount-prevented
+
+func uncloak():
+	if cloak<=0:return
+	cloak=0
+	reveal=REVEAL_TIME
+	next_shot=maxf(next_shot,reveal)
+
+# Les deux charges se reconstituent en série. Le délai total peut atteindre 20 s.
+func dash_charges()->int:
+	if secondary_cd<=0:return 2
+	return 1 if secondary_cd<=SECONDARY_DELAY[0] else 0
+
+func update_secondary(dt:float):
+	quiet=maxf(0,quiet-dt)
+	if quiet<0.00001:quiet=0
+	secondary_cd=maxf(0,secondary_cd-dt)
+	if secondary_cd<0.00001:secondary_cd=0
+	if hp<=0:return
+	if role==1 and armor<ARMOR_MAX:
+		var elapsed:=maxf(0,dt-armor_wait)
+		armor_wait=maxf(0,armor_wait-dt)
+		armor_fraction+=elapsed*ARMOR_RATE
+		var gain:=floori(armor_fraction+0.00001)
+		armor=mini(ARMOR_MAX,armor+gain)
+		armor_fraction-=gain
+	if reveal>0:reveal=maxf(0,reveal-dt)
+	if cloak>0:
+		if cloak<=dt+0.00001:uncloak()
+		else:cloak-=dt
 
 func setup(id:int,ai:bool):
 	slot=id
@@ -155,7 +267,7 @@ func reset_round():
 	spotted=0
 	on_point=0
 	cooldown=0
-	grenade_cd=0
+	secondary_cd=0
 	mark_cd=0
 	mark_time=0
 	mark_target=0
@@ -209,7 +321,8 @@ func spawn(lane:=spawn_lane,reinforcing:=false):
 	yaw=atan2(position.x-exit_pos.x,position.z-exit_pos.z)
 	pitch=0
 	velocity=Vector3.ZERO
-	hp=100
+	hp=max_hp()
+	reset_protection()
 	down=0
 	safe=4.5 if reinforcing else 8.5
 	refill()
@@ -265,8 +378,12 @@ func begin_reload():
 		reload_time=RELOAD_SECONDS
 
 # Même courbe pour les deux vues. Armé, accélération, contact puis retour.
+func strike_time()->float:
+	if ambush:return (SWING-CONTACT+AMBUSH_TIME-swing)*CONTACT/AMBUSH_TIME
+	return SWING-swing
+
 func strike_pose()->Vector2:
-	var t:=SWING-swing
+	var t:=strike_time()
 	var pull:=smoothstep(0,0.10,t)*(1-smoothstep(0.10,CONTACT,t))
 	var thrust:=smoothstep(0.09,CONTACT,t)*(1-smoothstep(0.23,0.52,t))
 	return Vector2(pull,thrust)
@@ -286,18 +403,29 @@ func aim()->Vector3:
 func travel(dt:float):
 	var grounded:=is_on_floor()
 	# Le balayage de la capsule basse couvre exactement le volume à dégager.
-	if hp>0 and keys&CROUCH:set_low(true)
+	if hp>0 and vault<=0 and keys&CROUCH:set_low(true)
 	elif crouched and not test_move(transform,Vector3.UP*(STANDING_HEIGHT-LOW_HEIGHT)):
 		set_low(false)
 	var pace:=6.7 if keys&2 else 4.6
 	if keys&32:pace=3.0
-	if action>0:pace=[3.0,3.2,9.8][role]
+	if action>0:pace=[3.0,3.2,9.8,4.6][role]
+	if quiet>0:pace=minf(pace,5.0)
 	if crouched:pace=1.55 if keys&32 else 2.15
 	var wish:=Basis(Vector3.UP,yaw)*Vector3(move.x,0,move.y).limit_length()*pace
 	if hp<=0:wish=Vector3.ZERO
-	velocity.x=move_toward(velocity.x,wish.x,dt*42)
-	velocity.z=move_toward(velocity.z,wish.z,dt*42)
-	if grounded and hp>0 and not crouched and keys&4:velocity.y=6.2
+	if vault>0:
+		# Laisser monter la capsule avant de traverser le rebord.
+		var speed:=0.0 if vault>0.55 else 5.1
+		velocity.x=vault_dir.x*speed
+		velocity.z=vault_dir.z*speed
+	elif dash>0:
+		var speed:=DASH_DISTANCE/DASH_TIME*minf(1,dash/dt)
+		velocity.x=dash_dir.x*speed
+		velocity.z=dash_dir.z*speed
+	else:
+		velocity.x=move_toward(velocity.x,wish.x,dt*42)
+		velocity.z=move_toward(velocity.z,wish.z,dt*42)
+	if grounded and hp>0 and dash<=0 and vault<=0 and not crouched and keys&4:velocity.y=6.2
 	else:velocity.y=maxf(-32,velocity.y-20*dt)
 	var horizontal:=Vector3(velocity.x,0,velocity.z)*dt
 	if grounded and velocity.y<=0 and horizontal.length_squared()>0.00001:
@@ -309,6 +437,15 @@ func travel(dt:float):
 				if test_move(transform.translated(lift+horizontal),-lift,landing) and landing.get_normal().y>0.68:
 					position+=lift+landing.get_travel()
 	move_and_slide()
+	if vault>0:
+		vault=maxf(0,vault-dt)
+		if vault<0.00001 or is_on_ceiling() or (velocity.y<0 and is_on_floor()):vault=0
+	if dash>0:
+		dash-=dt
+		if dash<0.00001 or is_on_wall():
+			dash=0
+			velocity.x=0
+			velocity.z=0
 	position.x=clampf(position.x,-25,25)
 	position.z=clampf(position.z,-18,60)
 	is_moving=Vector2(velocity.x,velocity.z).length()>0.5
@@ -328,9 +465,17 @@ func show_model(models:Array,local:bool):
 		rig=visual.find_child("Skeleton3D",true,false)
 		gun=get_parent().gear.rifle(role)
 		visual.add_child(gun)
+		camouflaged=false
+		hidden_meshes.clear()
+		for mesh in visual.find_children("*","GeometryInstance3D",true,false):
+			hidden_meshes[mesh]=mesh.cast_shadow
 		muzzle_flash=gun.find_child("Eclair",true,false)
 		var pose:=WeaponPose.new()
 		pose.gun=gun
+		if role==TRAVERSE:
+			pose.blade=get_parent().gear.knife()
+			visual.add_child(pose.blade)
+			pose.blade.hide()
 		pose.owner_body=self
 		rig.add_child(pose)
 		pose.bind(rig)
@@ -338,13 +483,19 @@ func show_model(models:Array,local:bool):
 		if anim:
 			for a in ["Local_Visee","Local_Course_Fusil","Local_Appel_Aide","Local_Secours_A_Genoux","Running","Alert"]+LOW_CLIPS:
 				if anim.has_animation(a):anim.get_animation(a).loop_mode=Animation.LOOP_LINEAR
+	if camouflaged!=(cloak>0):
+		camouflaged=cloak>0
+		for mesh:GeometryInstance3D in hidden_meshes:
+			mesh.transparency=0.93 if camouflaged else 0.0
+			mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if camouflaged else hidden_meshes[mesh]
 	visual.rotation.y=yaw+PI
 	gun.visible=hp>0 and aid<=0 and action<=0
 	flash_time=maxf(0,flash_time-get_physics_process_delta_time())
-	muzzle_flash.visible=flash_time>0
+	muzzle_flash.visible=flash_time>0 and role!=TRAVERSE
 	if not anim:return
 	var next:="Local_Visee"
 	if hp==0:next="Local_Appel_Aide" if down<10.65 else "Local_Chute_Cote"
+	elif vault>0:next="Vault_with_Rifle"
 	elif aid>0:next="Local_Secours_A_Genoux"
 	elif reload_time>0:next="Kneeling_Reload" if crouched else "Standing_Reload"
 	elif crouched:next=LOW_CLIPS[stride]
@@ -353,6 +504,7 @@ func show_model(models:Array,local:bool):
 	if next!=clip and anim.has_animation(next):
 		clip=next
 		var speed:=anim.get_animation(clip).length/RELOAD_SECONDS if clip.ends_with("_Reload") else 1.0
+		if clip=="Vault_with_Rifle":speed=anim.get_animation(clip).length/VAULT_TIME
 		anim.play(clip,0.14,speed)
 		if clip.ends_with("_Reload"):anim.seek((RELOAD_SECONDS-reload_time)*speed,true)
 	# Figer le cycle seulement après le fondu vers la posture basse.
@@ -362,6 +514,7 @@ func show_model(models:Array,local:bool):
 # Appliqué après l'animation. Le fusil suit la paume, y compris pendant la course.
 class WeaponPose extends SkeletonModifier3D:
 	var gun:Node3D
+	var blade:Node3D
 	var owner_body:CharacterBody3D
 	var wrist:int
 	var fingers:int
@@ -434,6 +587,9 @@ class WeaponPose extends SkeletonModifier3D:
 		var lower:=hand.origin-fore.origin
 		var palm:=sk.get_bone_global_pose(knuckles).origin-hand.origin
 		var axis:=tilt*Vector3(0.20-0.43*pose.y,0.18,1).normalized()
+		if blade:
+			var sweep:=smoothstep(0.13,0.28,owner_body.strike_time())
+			axis=tilt*Vector3(0.47-0.98*sweep,0.08,1).normalized()
 		var d:=lerpf(0.23,upper.length()+lower.length()-0.006,pose.y)
 		var along:=(upper.length_squared()-lower.length_squared()+d*d)/(2*d)
 		var pole:=(tilt*Vector3(0.55,-1,0)).slide(axis).normalized()
@@ -454,10 +610,12 @@ class WeaponPose extends SkeletonModifier3D:
 		for i in digits.size():
 			var joint_pose:=sk.get_bone_global_pose(digits[i])
 			var degrees:float=[73,32,44,32,33,29,32,26,20,29][i]
+			if blade and i<8:degrees+=12.0
 			joint_pose.basis=Basis(curl if i<8 else thumb,deg_to_rad(degrees)*weight)*joint_pose.basis
 			sk.set_bone_global_pose(digits[i],joint_pose)
 
 	func _process_modification():
+		if blade:blade.hide()
 		if not gun.visible:return
 		var sk:=get_skeleton()
 		if owner_body.crouched:bend(sk)
@@ -470,6 +628,11 @@ class WeaponPose extends SkeletonModifier3D:
 		torso.origin+=tilt*Vector3(0,-0.045,0.13)*pose.y
 		sk.set_bone_global_pose(spine,torso)
 		if weight>0:punch(sk,tilt,pose,weight)
+		if blade and weight>0.25:
+			var grip:=sk.get_bone_global_pose(fist).origin.lerp(sk.get_bone_global_pose(knuckles).origin,0.82)
+			var edge:=tilt*Basis.looking_at(Vector3(-0.75,0.4,0.57),Vector3.UP)
+			blade.global_transform=sk.global_transform*Transform3D(edge,grip)
+			blade.show()
 		var palm:=sk.get_bone_global_pose(wrist).origin.lerp(sk.get_bone_global_pose(fingers).origin,0.68)
 		var reload_t:=sin(PI*clampf(owner_body.reload_time/RELOAD_SECONDS,0,1))
 		var dip:=0.13 if owner_body.clip=="Local_Course_Fusil" else 0.0

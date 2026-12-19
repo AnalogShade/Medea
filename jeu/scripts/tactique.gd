@@ -38,6 +38,7 @@ func forget(id:int):
 	devices.erase(id)
 	healers.erase(id)
 	for p:Soldier in game.players.values():
+		if p.ambush==id:p.cancel_ambush()
 		if p.healing==id:stop(p)
 		if p.mark_target==id:p.mark_target=0
 		if p.aiding==id:
@@ -91,7 +92,7 @@ func intercept(p:Soldier,a:Vector3,b:Vector3)->bool:
 			detector=d
 	var guard:=barrier(a,end)
 	if guard:
-		block(guard,Soldier.BODY[p.role],p.team)
+		block(guard,p.bullet_damage(false,a.distance_to(guard.position)),p.team)
 		return true
 	if detector:
 		devices.erase(detector.owner)
@@ -104,17 +105,17 @@ func stop(p:Soldier):
 	p.clear_action()
 
 func wounded(p:Soldier)->Soldier:
-	if game.duel():return p if p.hp<100 and p.damaged<=0 else null
+	if game.duel():return p if p.hp<p.max_hp() and p.damaged<=0 else null
 	var best:Soldier
 	var weight:=-INF
 	for q:Soldier in game.players.values():
-		if q==p or q.team!=p.team or q.hp<=0 or q.hp>=100 or healers.has(q.slot):continue
+		if q==p or q.team!=p.team or q.hp<=0 or q.hp>=q.max_hp() or healers.has(q.slot):continue
 		var delta:=q.eye()-p.eye()
 		delta.y=clampf(p.aim().y*delta.length(),delta.y-1.0,delta.y)
 		if p.position.distance_squared_to(q.position)>HEAL_RANGE*HEAL_RANGE:continue
 		var angle:=p.aim().dot(delta.normalized())
 		if not p.bot and angle<0.94:continue
-		var score:float=-q.hp-delta.length() if p.bot else angle
+		var score:float=-100*q.health_ratio()-delta.length() if p.bot else angle
 		if score>weight and sees(p.eye(),q.eye()):
 			best=q
 			weight=score
@@ -142,13 +143,16 @@ func ability(p:Soldier,dt:float):
 				p.shield=250
 				p.action=5.0
 			2:p.action=3.0
+			Soldier.TRAVERSE:
+				if p.keys&1:return
+				p.quiet=Soldier.SILENCE
 		p.safe=0
 		p.cooldown=Soldier.ABILITY_DELAY[p.role]
 	if p.action<=0:return
 	match p.role:
 		0:
 			var q:Soldier=game.players.get(p.healing)
-			if not p.keys&Soldier.CHANNEL or not q or q.hp<=0 or q.team!=p.team or q.hp>=100 or p.keys&1:
+			if not p.keys&Soldier.CHANNEL or not q or q.hp<=0 or q.team!=p.team or q.hp>=q.max_hp() or p.keys&1:
 				stop(p)
 				return
 			if (q==p and p.damaged>0) or (q!=p and (p.position.distance_squared_to(q.position)>HEAL_RANGE*HEAL_RANGE or not sees(p.eye(),q.eye()))):
@@ -157,10 +161,10 @@ func ability(p:Soldier,dt:float):
 			var rate:=15 if q==p else 30
 			var previous:=floori(p.healing_time*rate+0.0001)
 			p.healing_time=minf(2,p.healing_time+dt)
-			var amount:=mini(100-q.hp,floori(p.healing_time*rate+0.0001)-previous)
+			var amount:=mini(q.max_hp()-q.hp,floori(p.healing_time*rate+0.0001)-previous)
 			q.hp+=amount
 			if q!=p:p.restored+=amount
-			if q.hp>=100:stop(p)
+			if q.hp>=q.max_hp():stop(p)
 		2:
 			if p.keys&32:stop(p)
 	p.action=maxf(0,p.action-dt)
@@ -172,7 +176,7 @@ func observe(p:Soldier,dt:float):
 	if p.keys&32 and p.action<=0 and p.reload_time<=0 and p.mark_cd<=0 and p.aid<=0:
 		var hit:Dictionary=game.ray(p.eye(),p.eye()+p.aim()*140,[p.get_rid()],3)
 		var q=hit.get("collider")
-		if q is Soldier and q.team!=p.team and q.hp>0 and not smoky(p.eye(),hit.position):
+		if q is Soldier and q.team!=p.team and q.hp>0 and q.cloak<=0 and not smoky(p.eye(),hit.position):
 			id=q.slot
 	if id==0 or id!=p.observing:p.focus=0
 	p.observing=id
@@ -188,7 +192,10 @@ func observe(p:Soldier,dt:float):
 
 func damage(p:Soldier,q:Soldier,amount:int):
 	if q.hp<=0 or q.safe>0 or amount<=0 or (q.team==p.team and q!=p):return
-	amount=mini(amount,q.hp)
+	q.uncloak()
+	q.quiet=0
+	q.cancel_ambush()
+	amount=mini(q.absorb(amount),q.hp)
 	if p!=q:
 		p.hits+=1
 		p.dealt+=amount
@@ -208,23 +215,70 @@ func damage(p:Soldier,q:Soldier,amount:int):
 				ally.assists+=1
 	q.damage_log.clear()
 	q.down=3.0 if q.revived else 12.0
+	q.reset_protection()
+	q.armor_wait=Soldier.ARMOR_WAIT
 	q.reload_time=0
 	q.swing=0
 	q.chest=-1
 	stop(q)
 	if game.duel():game.finish_duel(q)
 
+# Un obstacle bas, de la place au-dessus et un sol à la réception.
+# Le déplacement reste soumis aux collisions de la capsule à chaque tick.
+func vault_direction(p:Soldier)->Vector3:
+	if not p.is_on_floor() or p.crouched or p.vault>0:return Vector3.ZERO
+	var dir:=Vector3.FORWARD.rotated(Vector3.UP,p.yaw)
+	var start:=p.position+Vector3.UP*0.38
+	if game.ray(start,start+dir*1.45,[],1).is_empty():return Vector3.ZERO
+	var high:=p.position+Vector3.UP*1.5
+	if not game.ray(high,high+dir*2.8,[],1).is_empty():return Vector3.ZERO
+	if p.test_move(p.transform,Vector3.UP*1.7):return Vector3.ZERO
+	var end:=high+dir*2.8
+	var floor_hit:Dictionary=game.ray(end,end-Vector3.UP*2.5,[],1)
+	if floor_hit.is_empty() or floor_hit.normal.y<0.68:return Vector3.ZERO
+	return dir
+
+func secondary(p:Soldier):
+	if p.hp<=0 or p.action>0 or p.reload_time>0 or p.aid>0 or p.swing>0:return
+	match p.role:
+		0:
+			if p.dash>0 or not p.dash_charges():return
+			var dir:=Vector3(p.move.x,0,p.move.y)
+			if dir.is_zero_approx():dir=Vector3.FORWARD
+			p.dash_dir=dir.normalized().rotated(Vector3.UP,p.yaw)
+			p.dash=Soldier.DASH_TIME
+			p.secondary_cd+=Soldier.SECONDARY_DELAY[0]
+			p.safe=0
+			p.chest=-1
+			p.seeking_heal=false
+		1:launch(p)
+		Soldier.TRAVERSE:
+			if p.secondary_cd>0:return
+			var dir:=vault_direction(p)
+			if dir.is_zero_approx():return
+			p.vault_dir=dir
+			p.vault=Soldier.VAULT_TIME
+			p.velocity.y=8.35
+			p.secondary_cd=Soldier.SECONDARY_DELAY[p.role]
+			p.quiet=0
+			p.safe=0
+		2:
+			if p.secondary_cd>0 or p.keys&1:return
+			p.cloak=Soldier.CLOAK_TIME
+			p.secondary_cd=Soldier.SECONDARY_DELAY[2]
+			p.safe=0
+
 func launch(p:Soldier):
-	if p.grenade_cd>0 or p.action>0 or p.reload_time>0 or devices.has(p.slot):return
+	if p.role!=1 or p.hp<=0 or p.secondary_cd>0 or p.action>0 or p.reload_time>0 or devices.has(p.slot):return
 	var d:=Device.new()
 	d.owner=p.slot
-	d.kind=p.role
+	d.kind=FRAG
 	d.team=p.team
 	d.pos=p.eye()
 	d.time=FUSE
 	d.velocity=p.aim()*SPEED+Vector3.UP*LIFT
 	devices[p.slot]=d
-	p.grenade_cd=Soldier.GRENADE_DELAY[p.role]
+	p.secondary_cd=Soldier.SECONDARY_DELAY[p.role]
 	p.next_shot=maxf(p.next_shot,0.35)
 	p.safe=0
 

@@ -51,7 +51,8 @@ func failure()->bool:
 
 func add_visitor():
 	var c:=Visiteur.new()
-	c.chosen=visitors.size()%3 if visitors.size()<30 else 0
+	var formation:=[0,2,1,3,0,2,1,3,0,2,1,3,0,2,1]
+	c.chosen=formation[visitors.size()>>1] if visitors.size()<30 else 0
 	c.role=c.chosen
 	c.net.connect_game("ws://127.0.0.1:8791/medea/v2")
 	visitors.append(c)
@@ -76,7 +77,8 @@ func _physics_process(dt):
 				c.pitch=-0.9
 				c.move=Vector2(0.52,-1) if c.net.count<before+13 else Vector2.ZERO
 				if c.net.count>=before+13 and c.net.melee_seq==0:c.keys|=Link.Soldier.MELEE
-			if c.id==30 and c.net.grenade_seq==0:c.keys|=Link.Soldier.GRENADE
+			if c.id==23 and phase==3 and c.net.ability_seq==0:c.keys|=16
+			if c.id in [25,28,29] and phase==3 and c.net.secondary_seq==0:c.keys|=Link.Soldier.SECONDARY
 			c.net.send_input(c)
 	var tail=visitors.back()
 	if not tail.error.is_empty() and phase not in [1,2]:
@@ -124,8 +126,12 @@ func _physics_process(dt):
 					var shots:=0
 					for i in range(Link.HEADER,b.size(),Link.PLAYER_SIZE):
 						if b[i+22]&2:continue
-						if b[i]==30 and not b[i+32]:return failure()
-						if b[i]==4 and (not b[i+22]&16 or b[i+24]!=60):return failure()
+						if b[i] in [25,28,29] and not b[i+32]:return failure()
+						var stats:=b.decode_u16(i+1)
+						if b[i]==29 and (stats>>Link.HP_BITS!=1 or (stats&Link.HP_MASK)!=300 or b[i+34]!=40):return failure()
+						if b[i]==23 and (stats>>Link.HP_BITS!=3 or b[i+33]==0 or b[i+24]!=48):return failure()
+						if b[i]==28 and (stats>>Link.HP_BITS!=2 or b[i+33]==0):return failure()
+						if b[i]==4 and (not b[i+22]&16 or b[i+24]!=10):return failure()
 						if not b[i+22]&8:left+=1
 						else:right+=1
 						if b[i]==3:shots=b[i+19]

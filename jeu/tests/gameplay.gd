@@ -33,11 +33,11 @@ func run():
 	var q:Soldier=game.players[2]
 	var buddy:Soldier=game.players[3]
 	await physics_frame
-	for role in 3:
+	for role in 4:
 		p.role=role
 		p.spawn()
 		var cap:=p.capacity()
-		check(p.ammo==cap and p.reserve==2*cap,"Dotation "+Soldier.AMMO_TYPES[role])
+		check(p.ammo==cap and p.reserve==2*cap,"Dotation "+Soldier.AMMO_TYPES[Soldier.CALIBER[role]])
 		p.ammo=1
 		p.keys=1
 		for i in 124:game.tick(p,DT)
@@ -52,6 +52,7 @@ func run():
 		check(p.ammo==3 and p.reserve==0 and p.reload_time==0,"Dernier lot partiel")
 		p.begin_reload()
 		check(p.reload_time==0,"Aucune recharge gratuite")
+	p.change_role(2)
 	p.spawn()
 	p.position=Vector3(4.8,-0.029,11.5)
 	q.position=Vector3(4.8,-0.029,7.5)
@@ -62,12 +63,12 @@ func run():
 	await physics_frame
 	check(p.crouched and p.hurt_shape.shape.height<1.3 and p.velocity.y<0.1 and p.eye().y<1.1,"Accroupissement et saut bloqué")
 	game.fire(q)
-	check(p.hp==100 and not game.ray(q.eye(),p.eye(),[],1).is_empty(),"Le couvert arrête les tirs")
+	check(p.hp==175 and not game.ray(q.eye(),p.eye(),[],1).is_empty(),"Le couvert arrête les tirs")
 	p.keys=0
 	game.tick(p,DT)
 	await physics_frame
 	game.fire(q)
-	check(not p.crouched and p.hp==50,"Tête exposée debout")
+	check(not p.crouched and p.hp==135,"Tête exposée debout")
 	var ceiling:=StaticBody3D.new()
 	var cs:=CollisionShape3D.new()
 	var box:=BoxShape3D.new()
@@ -111,14 +112,13 @@ func run():
 	codec.receive_input(packet,game.players)
 	game.tick(p,DT)
 	check(p.chest==-1 and p.reserve==5 and p.ammo==0 and game.supplies.delay(0,2)>0,"Deuxième pression, lot de précision, chargeur vide")
-	q.role=2
+	q.change_role(2)
 	q.reserve=0
 	q.position=pos
 	game.supplies.interact(q)
 	game.supplies.interact(q)
 	check(q.reserve==0 and q.chest==-1,"Deux joueurs ne prennent pas le même lot")
-	q.role=0
-	q.refill()
+	q.change_role(0)
 	q.reserve=58
 	game.supplies.interact(q)
 	game.supplies.interact(q)

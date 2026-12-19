@@ -32,7 +32,7 @@ func run():
 	game.set_physics_process(false)
 	game.set_quality(1)
 	await capture("accueil")
-	for r in [0,2]:
+	for r in [0,2,3]:
 		game.chosen=r
 		await capture("fiche_"+game.ROLES[r])
 	game.chosen=1
@@ -93,10 +93,10 @@ func run():
 	game.controls(p)
 	if not p.keys&8:failed+=1
 	press(game.controls_map.bindings["Recharger"],false)
-	press(game.controls_map.bindings["Grenade"],true)
+	press(game.controls_map.bindings["Capacité secondaire"],true)
 	game.controls(p)
-	if not p.keys&game.Soldier.GRENADE:failed+=1
-	press(game.controls_map.bindings["Grenade"],false)
+	if not p.keys&game.Soldier.SECONDARY:failed+=1
+	press(game.controls_map.bindings["Capacité secondaire"],false)
 	mouse(MOUSE_BUTTON_XBUTTON1,true)
 	game.controls(p)
 	if not p.keys&game.Soldier.MELEE:failed+=1
@@ -163,12 +163,16 @@ func run():
 	p.keys=16|game.Soldier.CHANNEL
 	game.tick(p,1.0/60)
 	if not p.healing or guard.shield!=250:failed+=1
-	game.tactics.launch(game.players[4])
-	var fog=game.tactics.devices[4]
-	fog.pos=Vector3(5.0,0.1,11.9)
-	fog.deployed=true
-	fog.time=4.2
+	var scout=game.players[4]
+	game.tactics.secondary(scout)
 	for q in game.players.values():q.show_model(game.models,q==p)
+	if not scout.camouflaged or scout.hidden_meshes.is_empty():failed+=1
+	for mesh in scout.hidden_meshes:
+		if mesh.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:failed+=1
+	scout.uncloak()
+	scout.show_model(game.models,false)
+	for mesh in scout.hidden_meshes:
+		if mesh.cast_shadow!=scout.hidden_meshes[mesh] or mesh.transparency!=0:failed+=1
 	game.gear.update(p,0.1)
 	game.fx.sync(0.1)
 	await capture("soin")

@@ -23,20 +23,20 @@ func check_teams(humans:int):
 	check(absi(a-b)<=1 and a+b==humans,"Nombre d'humains")
 	for team in 2:
 		var lanes:={}
-		var roles:=[0,0,0]
+		var roles:=[0,0,0,0]
 		for p in game.players.values():
 			if p.team!=team:continue
 			lanes[p.spawn_lane]=true
 			roles[p.role]+=1
-		check(lanes.size()==15 and roles[0]+roles[1]+roles[2]==15,"Places et départs uniques")
-		for r in 3:
-			if roles[r]>5:check(Teams.humans(game,team,r)==roles[r],"Priorité aux rôles sous-représentés")
+		check(lanes.size()==15 and roles.reduce(func(total,value):return total+value,0)==15,"Places et départs uniques")
+		for r in 4:
+			if roles[r]>4:check(Teams.humans(game,team,r)==roles[r],"Priorité aux rôles sous-représentés")
 
 func run():
 	root.add_child(game)
 	game.set_physics_process(false)
 	var t:=game.tactics
-	for r in 3:
+	for r in 4:
 		game.chosen=r
 		game.start(1,false)
 		for team in 2:
@@ -48,7 +48,7 @@ func run():
 		await physics_frame
 	var seats:=[]
 	for i in 30:
-		var role:=0 if i<16 else i%3
+		var role:=0 if i<16 else i%4
 		var id:=Teams.enter(game,role)
 		seats.append(id)
 		check(not game.players[id].bot and game.players[id].role==role,"Place humaine")
@@ -89,6 +89,7 @@ func run():
 		p.safe=0
 	var doc:Soldier=game.players[1]
 	var foe:Soldier=game.players[2]
+	foe.change_role(1)
 	var ally:Soldier=game.players[3]
 	var guard:Soldier=game.players[5]
 	doc.position=Vector3(0,0,19)
@@ -123,7 +124,7 @@ func run():
 	doc.velocity=Vector3.ZERO
 	doc.ability_seq=0
 	doc.cooldown=0
-	ally.hp=100
+	ally.hp=ally.max_hp()
 	doc.keys=16|Soldier.CHANNEL
 	t.ability(doc,DT)
 	check(doc.cooldown==0,"Aucun soin gaspillé")
@@ -138,7 +139,7 @@ func run():
 	check(doc.action==0 and doc.cooldown==0,"Tirer empêche le soin")
 	doc.bot=true
 	game.brain(doc)
-	check(doc.keys&16 and doc.hp==100,"Médecin en pleine santé soigne un allié")
+	check(doc.keys&16 and doc.hp==125,"Médecin en pleine santé soigne un allié")
 	doc.bot=false
 	doc.yaw=0
 	for i in 120:
@@ -165,10 +166,10 @@ func run():
 	guard.keys=16
 	t.ability(guard,DT)
 	var from:=Vector3(0,1.5,14)
-	check(t.intercept(foe,from,guard.eye()) and guard.shield==224 and guard.blocked==26,"Interception de face")
+	check(t.intercept(foe,from,guard.eye()) and guard.shield==228 and guard.blocked==22,"Interception de face")
 	check(not t.intercept(foe,Vector3(2,1.5,17),guard.eye()),"Flanc vulnérable")
-	check(t.intercept(doc,doc.eye(),from) and guard.blocked==26,"Interception alliée sans points")
-	for i in 10:t.intercept(foe,from,guard.eye())
+	check(t.intercept(doc,doc.eye(),from) and guard.blocked==22,"Interception alliée sans points")
+	for i in 11:t.intercept(foe,from,guard.eye())
 	check(guard.action==0 and guard.shield==0 and guard.blocked==250,"Rupture et plafond du bouclier")
 	var frag:=Tactics.Device.new()
 	frag.kind=1
@@ -176,21 +177,21 @@ func run():
 	frag.team=foe.team
 	frag.pos=guard.position+Vector3.UP*0.25
 	t.explode(frag)
-	check(guard.hp==30 and doc.hp==65 and foe.hp==100,"Explosion et atténuation")
+	check(guard.hp==258 and guard.armor==12 and doc.hp==90 and foe.hp==300,"Explosion et atténuation")
 	guard.cooldown=0
 	guard.keys=16
 	game.tick(guard,DT)
-	guard.keys=Soldier.GRENADE
+	guard.keys=Soldier.SECONDARY
 	game.tick(guard,DT)
-	check(guard.shield==250 and guard.grenade_cd==0 and t.devices.is_empty(),"Aucun lancer sous le bouclier")
+	check(guard.shield==250 and guard.secondary_cd==0 and t.devices.is_empty(),"Aucun lancer sous le bouclier")
 	frag.pos=guard.position+Vector3(0,0.5,-2)
 	t.explode(frag)
-	check(guard.hp==30 and guard.shield==215,"Explosion devant le bouclier")
+	check(guard.hp==258 and guard.armor==12 and guard.shield==215,"Explosion devant le bouclier")
 	guard.keys=16
 	game.tick(guard,DT)
-	guard.keys=Soldier.GRENADE
+	guard.keys=Soldier.SECONDARY
 	game.tick(guard,DT)
-	check(guard.action==0 and guard.grenade_cd==25 and t.devices[guard.slot].kind==Tactics.FRAG,"Grenade de Rempart après rangement")
+	check(guard.action==0 and guard.secondary_cd==25 and t.devices[guard.slot].kind==Tactics.FRAG,"Grenade de Rempart après rangement")
 	t.devices.erase(guard.slot)
 	guard.position=Vector3(6,0,17)
 	foe.position=Vector3(0,0,15.6)
@@ -249,13 +250,13 @@ func run():
 	packet[13]=1
 	codec.receive_input(packet,game.players)
 	game.tick(doc,DT)
-	check(doc.grenade_cd==24 and t.devices.size()==1,"Lancer synchronisé")
+	check(doc.secondary_cd==22 and doc.cloak==5 and t.devices.is_empty(),"Camouflage synchronisé")
 	codec.receive_input(packet,game.players)
-	check(not doc.keys&Soldier.GRENADE,"Pas de double lancer")
+	check(not doc.keys&Soldier.SECONDARY,"Pas de double activation")
 	doc.spawn()
-	check(doc.grenade_cd>0 and doc.cooldown>0,"Délais préservés à la réapparition")
+	check(doc.secondary_cd>0 and doc.cooldown>0,"Délais préservés à la réapparition")
 	game.new_round()
-	check(t.devices.is_empty() and doc.grenade_cd==0,"Réinitialisation")
+	check(t.devices.is_empty() and doc.secondary_cd==0,"Réinitialisation")
 	game.leave()
 	await physics_frame
 	game.chosen=0

@@ -22,11 +22,13 @@ func bindings():
 	cfg.path="user://test-melee-%d.cfg"%OS.get_process_id()
 	check(cfg.bindings["Corps à corps"]==KEY_V,"V par défaut")
 	cfg.bindings.erase("Corps à corps")
-	cfg.assign("Grenade",KEY_V)
+	cfg.bindings.erase("Capacité secondaire")
+	cfg.bindings["Grenade"]=KEY_V
+	cfg.save()
 	var old:=Game.Bindings.new()
 	old.path=cfg.path
 	old.read()
-	check(old.bindings["Grenade"]==KEY_V and old.bindings["Corps à corps"]!=KEY_V,"Migration sans conflit")
+	check(old.bindings["Capacité secondaire"]==KEY_V and old.bindings["Corps à corps"]!=KEY_V,"Migration sans conflit")
 	for button in [MOUSE_BUTTON_XBUTTON1,MOUSE_BUTTON_XBUTTON2]:
 		var e:=InputEventMouseButton.new()
 		e.button_index=button
@@ -53,21 +55,21 @@ func grenades(p:Soldier,client:Game,codec:Link):
 	var t:=game.tactics
 	var rails:=game.breakables
 	for role in [Game.Tactics.SMOKE,Game.Tactics.SENSOR,Game.Tactics.FRAG]:
-		game.new_round()
 		p.role=role
+		game.new_round()
 		p.position=Vector3(0.72,5.77,1.6)
 		p.yaw=PI
 		p.pitch=-0.8
-		p.keys=Soldier.GRENADE
+		p.keys=Soldier.SECONDARY
 		game.tick(p,DT)
+		if role!=Game.Tactics.FRAG:
+			check(t.devices.is_empty() and rails.broken==0,"Aucun projectile pour "+game.ROLES[role])
+			continue
 		var grenade:Game.Tactics.Device=t.devices[p.slot]
 		for frame in 120:
 			if grenade.deployed:break
 			t.advance(DT)
 		check(grenade.deployed,"Activation de la grenade "+str(role))
-		if role!=Game.Tactics.FRAG:
-			check(rails.broken==0,"Pas de souffle destructeur "+str(role))
-			continue
 		check(rails.broken&3==3 and not rails.broken&(1<<19),"Plusieurs sections proches et rampe éloignée intacte")
 		codec.receive_state(codec.state(game),client)
 		check(client.breakables.broken==rails.broken,"Brèches de grenade synchronisées")
@@ -158,7 +160,7 @@ func run():
 	face_rail(p)
 	p.keys=Soldier.MELEE
 	game.tick(p,DT)
-	game.tactics.damage(q,p,100)
+	game.tactics.damage(q,p,340)
 	for i in 14:game.tick(p,DT)
 	check(p.hp==0 and p.swing==0 and rails.broken==0,"Interruption à terre")
 	face_rail(p)
@@ -174,7 +176,7 @@ func run():
 	codec.receive_input(packet,game.players)
 	game.tick(p,DT)
 	check(p.swing==Soldier.SWING and p.safe==0,"Pression brève conservée et protection retirée")
-	p.keys=1|8|Soldier.GRENADE|16
+	p.keys=1|8|Soldier.SECONDARY|16
 	for i in 11:game.tick(p,DT)
 	check(p.ammo==p.capacity() and p.reload_time==0 and p.action==0 and game.tactics.devices.is_empty(),"Exclusion des actions simultanées")
 	check(rails.broken==0,"Attente du contact")
@@ -214,7 +216,7 @@ func run():
 	check(rails.broken==0 and not across(1.45).is_empty() and client.breakables.obstacles[1].collision_layer==1,"Restauration à la manche suivante")
 	await grenades(p,client,codec)
 	v.queue_free()
-	for role in 3:
+	for role in 4:
 		face_rail(p)
 		p.role=role
 		p.pitch=0
@@ -222,6 +224,7 @@ func run():
 		for i in 13:game.tick(p,DT)
 		check(rails.broken==2,"Frappe à l'horizontale "+game.ROLES[role])
 		game.new_round()
+	p.change_role(2)
 	p.position=Vector3(0,0,18)
 	p.yaw=0
 	q.position=Vector3(0,0,17)
@@ -229,19 +232,19 @@ func run():
 	await physics_frame
 	p.keys=Soldier.MELEE
 	for i in 40:game.tick(p,DT)
-	check(q.hp==100-Soldier.MELEE_DAMAGE and p.dealt==Soldier.MELEE_DAMAGE,"Une seule blessure")
+	check(q.hp==276 and q.armor==24 and p.dealt==24,"Une seule blessure atténuée")
 	q.role=1
 	q.yaw=PI
 	q.action=2
 	q.shield=250
 	p.keys=Soldier.MELEE
 	for i in 40:game.tick(p,DT)
-	check(q.shield==250-Soldier.MELEE_DAMAGE and q.hp==100-Soldier.MELEE_DAMAGE,"Bouclier de face")
+	check(q.shield==250-Soldier.MELEE_DAMAGE and q.hp==276 and q.armor==24,"Bouclier de face")
 	q.clear_action()
 	q.team=p.team
 	p.keys=Soldier.MELEE
 	for i in 40:game.tick(p,DT)
-	check(q.hp==100-Soldier.MELEE_DAMAGE,"Allié épargné")
+	check(q.hp==276,"Allié épargné")
 	game.leave()
 	print("MELEE ",checks," contrôles, ",failures," erreurs")
 	quit(failures)

@@ -10,9 +10,22 @@ static func humans(game,team:int,role:=-1)->int:
 		if p.team==team and not p.bot and (role<0 or p.role==role):count+=1
 	return count
 
+# Même voie et même rôle en face à l'ouverture. Le quatrième rôle
+# remplace le tireur de précision dans le petit format.
+static func opening(game):
+	var roles:=[0,2,1, 3,0,2, 1,3,0, 2,1,3, 0,2,1]
+	if game.team_size==3:
+		roles=[0,3 if game.chosen==Soldier.TRAVERSE else 2,1]
+	if game.me==1:
+		var swap:=roles.find(game.chosen)
+		roles[swap]=roles[0]
+		roles[0]=game.chosen
+	for p:Soldier in game.players.values():
+		if p.bot:p.change_role(roles[(p.slot-1)>>1])
+
 static func compose(game):
 	for team in 2:
-		var count:=[0,0,0]
+		var count:=[0,0,0,0]
 		var bots:Array[Soldier]=[]
 		for p:Soldier in game.players.values():
 			if p.team!=team:continue
@@ -25,8 +38,7 @@ static func compose(game):
 			count[p.role]-=1
 			count[needed]+=1
 			game.tactics.stop(p)
-			p.role=needed
-			p.refill()
+			p.change_role(needed)
 
 static func enter(game,role:int)->int:
 	if not game.active:
