@@ -19,6 +19,8 @@ commandes.cfg
 /serveur/dist/
 *.pck
 *.exe
+*.app/
+*.dmg
 *.x86_64
 *.zip
 *.tar.gz

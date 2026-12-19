@@ -7,7 +7,9 @@
 
 Sur le parvis du sanatorium de Tskaltubo, il reste sept mètres à parcourir jusqu’au point A. Rempart lève son bouclier. Suture a deux secondes pour le soigner. Pendant ce temps, qui surveille les escaliers ?
 
-**Hors ligne sur Windows**, joue sans compte en pratique, en duel, en 3 contre 3 ou en 15 contre 15 avec des robots. **Le service en ligne est en développement.** La connexion des membres au serveur de jeu reste à valider avant l’ouverture. L’inscription au site est gratuite.
+**Hors ligne**, joue sans compte en pratique, en duel, en 3 contre 3 ou en 15 contre 15 avec des robots. Le client Windows est jouable. Une version pour Mac Intel et Apple Silicon est en cours de test.
+
+**Le service en ligne est en développement.** La connexion des membres au serveur de jeu reste à valider avant l’ouverture. L’inscription au site est gratuite.
 
 ## Le point A
 
@@ -60,7 +62,7 @@ Les touches ci-dessous correspondent aux réglages par défaut sur clavier QWERT
 | Action | Touche | Action | Touche |
 | :--- | :--- | :--- | :--- |
 | Se déplacer | W A S D | Tirer / viser | Clic gauche / droit |
-| Courir / s’accroupir | Ctrl / Maj | Recharger | R |
+| Courir / s’accroupir | Ctrl (Option sur Mac) / Maj | Recharger | R |
 | Sauter | Espace | Corps à corps | V |
 | Capacité | Q | Capacité secondaire | G |
 | Interagir / aider | E | Bilan | Tab |

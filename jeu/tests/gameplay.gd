@@ -17,13 +17,23 @@ func check(ok:bool,what:String):
 func run():
 	var config:=Game.Bindings.new()
 	config.path="user://test-commandes-%d.cfg"%OS.get_process_id()
-	check(config.assign("S’accroupir",KEY_CTRL) and config.bindings["Courir"]==KEY_SHIFT,"Échange de touches")
+	var sprint:=KEY_ALT if OS.has_feature("macos") else KEY_CTRL
+	check(config.bindings["Courir"]==sprint and config.assign("S’accroupir",sprint) and config.bindings["Courir"]==KEY_SHIFT,"Échange de touches")
 	check(config.assign("Interagir / aider",-MOUSE_BUTTON_XBUTTON1),"Bouton latéral de souris")
 	var restored:=Game.Bindings.new()
 	restored.path=config.path
 	restored.read()
 	check(restored.bindings==config.bindings,"Préférences conservées")
-	check(not restored.assign("Tirer",KEY_ESCAPE) and restored.reset() and restored.bindings==Game.Bindings.DEFAULTS,"Échap réservé et retour par défaut")
+	check(not restored.assign("Tirer",KEY_ESCAPE) and restored.reset() and restored.bindings==config.defaults,"Échap réservé et retour par défaut")
+	var mac:=Game.Bindings.new(true)
+	mac.path=config.path
+	check(mac.bindings["Courir"]==KEY_ALT and mac.bindings["Tirer"]==-MOUSE_BUTTON_LEFT,"Course et tir sur Mac")
+	mac.assign("Courir",KEY_F)
+	var saved_mac:=Game.Bindings.new(true)
+	saved_mac.path=config.path
+	saved_mac.read()
+	check(saved_mac.bindings["Courir"]==KEY_F and saved_mac.reset() and saved_mac.bindings["Courir"]==KEY_ALT,"Course personnalisée et réinitialisation sur Mac")
+	check(Game.Bindings.new(false).bindings["Courir"]==KEY_CTRL,"Course hors Mac inchangée")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(config.path))
 	root.add_child(game)
 	game.set_physics_process(false)

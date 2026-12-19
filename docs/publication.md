@@ -52,6 +52,27 @@ godot --headless --path jeu --script res://tests/melee.gd
 node en-ligne/integration.cjs godot
 ```
 
+### Tester le menu et préparer le client macOS
+
+Avec les ressources locales et les modèles d’export de Godot 4.6.1, lance le test graphique, puis crée l’archive universelle pour Intel et Apple Silicon.
+
+```sh
+godot --headless --path jeu --import
+godot --path jeu --fixed-fps 60 --script res://tests/menu.gd -- visuel
+godot --headless --path jeu --export-release macOS
+```
+
+Le test doit afficher `MENU erreurs 0`. Le préréglage produit `Medea-macOS.zip` à la racine. Ajoute le guide adapté au Mac et les licences à côté de `Medea.app` sans modifier le contenu signé de l’application. Le préréglage utilise la [signature ad hoc de Godot](https://docs.godotengine.org/en/4.6/tutorials/export/exporting_for_macos.html). Cette version de test ne bénéficie pas de la notarisation Apple.
+
+Sur un Mac, décompresse l’archive et vérifie le binaire et la signature depuis le dossier obtenu.
+
+```sh
+lipo -archs Medea.app/Contents/MacOS/Medea
+codesign --verify --deep --strict --verbose=2 Medea.app
+```
+
+Vérifie la présence de `arm64` et de `x86_64`. Ouvre l’application, choisis un rôle et lance **Pratique**. Essaie le tir en courant avec **Option** et le clic gauche, puis le clic droit pour viser. Vérifie le retour au menu avec **Échap** et le lancement d’un duel.
+
 ## 4. Publier et vérifier
 
 ```sh

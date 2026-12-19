@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="0.7" y2="1">
+      <stop stop-color="#21494b"/>
+      <stop offset="1" stop-color="#0a121c"/>
+    </linearGradient>
+    <linearGradient id="jade" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#29d6b8"/>
+      <stop offset="1" stop-color="#94ffe3"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#night)" stroke="#467372" stroke-width="4"/>
+  <g transform="translate(98 0) skewX(-11)">
+    <path fill="#fffdf3" d="M246 694V287H402L512 483L622 287H778V694H652V470L550 638H474L372 470V694Z"/>
+    <path fill="url(#jade)" d="M246 734H778V776H246Z"/>
+  </g>
+</svg>

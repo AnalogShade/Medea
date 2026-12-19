@@ -1,33 +1,21 @@
-extends "res://scripts/style_hud.gd"
+extends "res://scripts/style_menu.gd"
 const Soldier=preload("res://scripts/soldat.gd")
 const Tactics=preload("res://scripts/tactique.gd")
-const MINT:=Color("83fad9")
-const AZURE:=Color("83d8ff")
-const AMBER:=Color("ffbc68")
-const RED:=Color("ff735d")
-const PAPER:=Color("fffdf3")
-const INK:=Color("0a151bed")
 const POWERS:=["Soin ciblé","Bouclier","Repli","Pas feutrés"]
 const CLASSES:=["MÉDECIN","PROTECTION","DPS","INFILTRATION"]
 const SECONDARY:=["Ruée","Fragmentation","Camouflage","Franchir"]
 const DETAILS:=["6 m en 0,3 s, deux charges","Explose après 1,6 s","5 s, se dissipe au tir ou à l’impact","Face à un obstacle bas"]
 const WEAPONS:=["Carabine compacte","Fusil de soutien","Fusil à lunette","Carabine silencieuse"]
 var game
-var buttons:=[]
-var bold:=SystemFont.new()
-var font:=SystemFont.new()
 var configuring:=false
 var waiting:=""
 var tip:=""
 var keys
 
 func _ready():
-	setup_hud()
+	setup_menu()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
-	bold.font_names=["Bahnschrift","Arial"]
-	bold.font_weight=800
-	font.font_names=["Segoe UI","Arial"]
 	keys=game.controls_map
 
 func txt(s:String,x:float,y:float,px:int,c:=PAPER,strong:=false,center:=false):
@@ -38,15 +26,6 @@ func txt(s:String,x:float,y:float,px:int,c:=PAPER,strong:=false,center:=false):
 
 func panel(x:float,y:float,w:float,h:float,c:Color):
 	draw_rect(Rect2(x,y,w,h),c)
-
-func button(key:String,caption:String,x:float,y:float,w:float,hi:=false):
-	var rect:=Rect2(x,y,w,55)
-	buttons.append([rect,key])
-	var hover:=rect.has_point(get_local_mouse_position())
-	draw_rect(rect,MINT if hover else (PAPER if hi else Color("213338ec")))
-	if hi or hover:
-		draw_string(bold,Vector2(x+18,y+35),caption,HORIZONTAL_ALIGNMENT_LEFT,w-24,21,INK)
-	else:txt(caption,x+18,y+35,21,PAPER,true)
 
 func _input(e):
 	if configuring:
@@ -66,33 +45,39 @@ func _input(e):
 			if not saved:tip="Échec de l’enregistrement. Changement valable pour cette session."
 			waiting=""
 			return
-	if not e is InputEventMouseButton or not e.pressed or e.button_index!=MOUSE_BUTTON_LEFT:return
+	if not e is InputEventMouseButton or e.button_index!=MOUSE_BUTTON_LEFT:return
 	if game.active and not game.paused:return
-	for pair in buttons:
-		if not pair[0].has_point(get_local_mouse_position()):continue
-		get_viewport().set_input_as_handled()
-		if configuring:
-			match pair[1]:
-				"return":close_controls()
-				"reset":tip="Commandes réinitialisées." if keys.reset() else "Enregistrement impossible."
-				_:waiting=pair[1]
-			return
-		match pair[1]:
-			"controls":
-				configuring=true
-				tip=""
-			"solo":game.start(1,false)
-			"practice":game.start_practice()
-			"full":game.start(1,false,15)
-			"rival":game.duel_role=(game.duel_role+2)%(game.ROLES.size()+1)-1
-			"duel":game.start(1,false,1)
-			"online":game.begin_online()
-			"resume":game.pause_match()
-			"back":game.leave()
-			"quit":get_tree().quit()
-			"browser":OS.shell_open(game.net.PAGE)
-			_:game.chosen=int(pair[1])
-		break
+	var key:=button_at(e.position)
+	if e.pressed:
+		pressed_key=key
+		if key:get_viewport().set_input_as_handled()
+		return
+	if not pressed_key:return
+	get_viewport().set_input_as_handled()
+	var clicked:=pressed_key==key
+	pressed_key=""
+	if not clicked:return
+	if configuring:
+		match key:
+			"return":close_controls()
+			"reset":tip="Commandes réinitialisées." if keys.reset() else "Enregistrement impossible."
+			_:waiting=key
+		return
+	match key:
+		"controls":
+			configuring=true
+			tip=""
+		"solo":game.start(1,false)
+		"practice":game.start_practice()
+		"full":game.start(1,false,15)
+		"rival":game.duel_role=(game.duel_role+2)%(game.ROLES.size()+1)-1
+		"duel":game.start(1,false,1)
+		"online":game.begin_online()
+		"resume":game.pause_match()
+		"back":game.leave()
+		"quit":get_tree().quit()
+		"browser":OS.shell_open(game.net.PAGE)
+		_:game.chosen=int(key)
 
 func close_controls():
 	configuring=false
@@ -101,68 +86,92 @@ func close_controls():
 func draw_controls(x:float,y:float):
 	var l:=x-437
 	var t:=y-320
-	panel(0,0,size.x,size.y,Color("061519de"))
-	txt("COMMANDES",l,t+44,40,PAPER,true)
-	txt("Clavier et souris",l,t+83,21,MINT)
+	panel(0,0,size.x,size.y,Color("041016b8"))
+	glass(l-42,t-38,958,716,32)
+	glow(Vector2(l+108,t+28),Vector2(415,154),JADE,0.13)
+	label_at("COMMANDES",l,t+39,42,PAPER,HORIZONTAL_ALIGNMENT_LEFT,true)
+	label_at("Clavier et souris",l+874,t+34,19,JADE,HORIZONTAL_ALIGNMENT_RIGHT)
+	panel(l,t+64,874,1,Color("ffffff30"))
 	var i:=0
 	for action in keys.bindings:
-		var col:=l+(456 if i>=8 else 0)
-		var line:=t+92+56*(i%8)
-		txt(action,col,line+34,20,MINT if waiting==action else PAPER,true)
-		button(action,"…" if waiting==action else keys.label(action),col+201,line,217,waiting==action)
+		var col:=l+(457 if i>=8 else 0)
+		var line:=t+84+56*(i%8)
+		label_at(action,col,line+30,18,JADE if waiting==action else PAPER)
+		button(action,"…" if waiting==action else keys.label(action),col+200,line,217,waiting==action,46)
 		i+=1
-	txt(("Nouvelle touche pour « "+waiting+" »   /   Échap pour annuler") if waiting else (tip if tip else "Une touche déjà utilisée échange les deux commandes."),l,t+556,20,AMBER)
+	var hint:="Nouvelle touche pour « "+waiting+" »   /   Échap pour annuler" if waiting else (tip if tip else "Une touche déjà utilisée échange les deux commandes.")
+	label_at(hint,x,t+556,18,AMBER,HORIZONTAL_ALIGNMENT_CENTER)
 	button("return","RETOUR",l,t+583,204,true)
 	button("reset","RÉTABLIR PAR DÉFAUT",l+554,t+583,320)
 
-func _process(_dt):
+func _process(dt):
+	if not game.active or game.paused or mouse_filter!=MOUSE_FILTER_IGNORE or not hover_levels.is_empty():
+		animate_menu(dt,(not game.active or game.paused) and not waiting,get_local_mouse_position())
 	queue_redraw()
 
 func role_line(l:float,y:float,action:String,caption:String,delay:=0):
 	var label:String=keys.label(action)
-	var width:=clampf(bold.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+18,36,140)
-	panel(l,y-22,width,30,AMBER)
-	draw_string(bold,Vector2(l,y),label,HORIZONTAL_ALIGNMENT_CENTER,width,17,INK)
-	var space:=516-width-12
+	var width:=clampf(bold.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+20,36,148)
+	menu_box(Rect2(l,y-21,width,30),9,Color("ffb25521"),Color("ffb96385"),Color.TRANSPARENT,0)
+	draw_string(bold,Vector2(l,y),label,HORIZONTAL_ALIGNMENT_CENTER,width,17,AMBER)
+	var space:=MENU_WIDTH-44-width-12
 	if delay:
 		var cooldown:="Recharge %d s"%delay
-		var cw:=font.get_string_size(cooldown,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x
-		txt(cooldown,l+516-cw,y,16,PAPER)
-		space-=cw+12
+		label_at(cooldown,l+MENU_WIDTH-44,y,16,SILVER,HORIZONTAL_ALIGNMENT_RIGHT)
+		space-=caption_font.get_string_size(cooldown,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+12
 	var px:=19
 	while px>13 and bold.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x>space:px-=1
-	txt(caption,l+width+12,y,px,AMBER,true)
+	draw_string(bold,Vector2(l+width+12,y),caption,HORIZONTAL_ALIGNMENT_LEFT,space,px,PAPER)
 
 func draw_role(l:float,t:float,r:int):
-	panel(l,t,554,280,INK)
-	panel(l,t,4,280,MINT)
-	l+=19
-	txt("%s   ·   %d PV"%[CLASSES[r],Soldier.MAX_HP[r]],l,t+30,18,MINT,true)
+	glass(l,t,MENU_WIDTH,286,24)
+	glow(Vector2(l+100,t+25),Vector2(312,94),JADE,0.14)
+	l+=22
+	var inner:=MENU_WIDTH-44
+	label_at("%s   ·   %d PV"%[CLASSES[r],Soldier.MAX_HP[r]],l,t+32,18,JADE,HORIZONTAL_ALIGNMENT_LEFT,true)
 	var weapon:="%s   ·   %d coups"%[WEAPONS[r],Soldier.CAPACITY[r]]
-	txt(weapon,l+516-bold.get_string_size(weapon,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x,t+30,18,PAPER,true)
-	panel(l,t+43,516,1,Color("43515b"))
+	label_at(weapon,l+inner,t+32,17,PAPER,HORIZONTAL_ALIGNMENT_RIGHT)
+	panel(l,t+48,inner,1,Color("ffffff30"))
 	var gesture:="Maintiens" if r==0 else "Appuie"
-	role_line(l,t+80,"Capacité",POWERS[r]+"   ·   "+gesture,Soldier.ABILITY_DELAY[r])
+	role_line(l,t+83,"Capacité",POWERS[r]+"   ·   "+gesture,Soldier.ABILITY_DELAY[r])
 	match r:
 		0:
-			txt("Pointe un allié blessé à %d m ou moins, sans tirer."%Tactics.HEAL_RANGE,l,t+112,18)
-			txt("Garde-le en vue pour lui rendre jusqu’à 60 PV en 2 s.",l,t+138,18)
-			txt("En duel, tu te soignes toi-même (30 PV maximum).",l,t+164,18)
+			txt("Pointe un allié blessé à %d m ou moins, sans tirer."%Tactics.HEAL_RANGE,l,t+115,18,SILVER)
+			txt("Garde-le en vue pour lui rendre jusqu’à 60 PV en 2 s.",l,t+141,18,SILVER)
+			txt("En duel, tu peux récupérer jusqu’à 30 PV.",l,t+167,18,SILVER)
 		1:
-			txt("Protection passive   ·   40 points, absorbe 40 % des dégâts.",l,t+112,17,AZURE)
-			txt("Bouclier frontal   ·   250 points pendant 5 s maximum.",l,t+138,18)
-			txt("Range-le d’un second appui pour tirer ou lancer la grenade.",l,t+164,17)
+			txt("Protection passive   ·   40 points, absorbe 40 % des dégâts.",l,t+115,17,AZURE)
+			txt("Bouclier frontal   ·   250 points pendant 5 s maximum.",l,t+141,18,SILVER)
+			txt("Range-le d’un second appui pour tirer ou lancer la grenade.",l,t+167,17,SILVER)
 		2:
-			txt("Déplace-toi plus vite pendant 3 s pour te mettre à l’abri.",l,t+112,18)
-			txt("Viser met fin au repli.",l,t+138,18)
-			role_line(l,t+172,"Viser","Vise un ennemi 0,8 s pour le signaler.")
+			txt("Déplace-toi plus vite pendant 3 s pour te mettre à l’abri.",l,t+115,18,SILVER)
+			txt("Viser met fin au repli.",l,t+141,18,SILVER)
+			role_line(l,t+174,"Viser","Vise un ennemi 0,8 s pour le signaler.")
 		Soldier.TRAVERSE:
-			txt("Pas silencieux pendant 5 s. Tir, coup ou dégâts y mettent fin.",l,t+113,17)
-			txt("La carabine perd en puissance au-delà de 10 m.",l,t+139,17)
-			role_line(l,t+172,"Corps à corps","Couteau  ·  De dos, reste au contact 0,6 s.")
-	panel(l,t+190,516,1,Color("43515b"))
-	role_line(l,t+223,"Interagir / aider","Maintiens %d s près d’un allié à terre pour le relever."%(2 if r==0 else 4))
-	role_line(l,t+262,"Capacité secondaire",SECONDARY[r]+"   ·   "+DETAILS[r],Soldier.SECONDARY_DELAY[r])
+			txt("Pas silencieux pendant 5 s. Tir, coup ou dégâts y mettent fin.",l,t+115,17,SILVER)
+			txt("La carabine perd en puissance au-delà de 10 m.",l,t+141,17,SILVER)
+			role_line(l,t+174,"Corps à corps","Couteau  ·  De dos, reste au contact 0,6 s.")
+	panel(l,t+193,inner,1,Color("ffffff30"))
+	role_line(l,t+226,"Interagir / aider","Maintiens %d s près d’un allié à terre pour le relever."%(2 if r==0 else 4))
+	role_line(l,t+265,"Capacité secondaire",SECONDARY[r]+"   ·   "+DETAILS[r],Soldier.SECONDARY_DELAY[r])
+
+func draw_home(l:float,t:float):
+	var r:int=game.chosen
+	for i in game.ROLES.size():
+		button(str(i),game.ROLES[i],l+148*i,t+112,140,i==r)
+	draw_role(l,t+178,r)
+	button("online","JOUER EN LIGNE",l,t+482,MENU_WIDTH,true,60)
+	label_at("HORS LIGNE",l,t+582,16,JADE,HORIZONTAL_ALIGNMENT_LEFT,true)
+	panel(l+115,t+576,147,1,Color("ffffff48"))
+	var rival:="Même rôle" if game.duel_role<0 else str(game.ROLES[game.duel_role])
+	button("rival","Adversaire en duel   ·   "+rival,l+276,t+558,308,false,36)
+	button("practice","PRATIQUE",l,t+606,158)
+	button("duel","DUEL  1 × 1",l+168,t+606,158)
+	button("solo","3 × 3",l+336,t+606,110)
+	button("full","15 × 15",l+456,t+606,128)
+	button("controls","COMMANDES",l,t+674,287)
+	button("quit","QUITTER",l+297,t+674,287)
+	txt(game.message,l,t+763,20,AMBER,true)
 
 func _draw():
 	buttons.clear()
@@ -178,8 +187,8 @@ func _draw():
 		var clear:=Color(0.016,0.055,0.065,0)
 		draw_polygon(PackedVector2Array([Vector2.ZERO,Vector2(w*0.84,0),Vector2(w*0.84,h),Vector2(0,h)]),PackedColorArray([shade,clear,clear,shade]))
 		var l:=86.0
-		var t:=y-230.0 if game.paused or game.net else y-372.0
-		txt("MEDEA",l-6,t+88,120,PAPER,true)
+		var t:=y-230.0 if game.paused or game.net else y-379.0
+		label_at("MEDEA",l-5,t+86,108,PAPER,HORIZONTAL_ALIGNMENT_LEFT,true)
 		if game.paused:
 			if game.online:txt("La partie continue en ligne.",l,t+140,21,AMBER)
 			button("resume","REPRENDRE",l,t+174,435,true)
@@ -196,25 +205,7 @@ func _draw():
 				button("browser","OUVRIR LE SITE",l,t+330,450,true)
 			else:txt("Connexion…",l,t+215,25)
 			button("back","ANNULER",l,t+398,450)
-		else:
-			var r:int=game.chosen
-			for i in game.ROLES.size():button(str(i),game.ROLES[i],l+141*i,t+125,131,i==r)
-			draw_role(l,t+192,r)
-			t+=157
-			button("online","JOUER EN LIGNE     /     15 × 15",l,t+331,554,true)
-			txt("HORS LIGNE",l,t+420,15,MINT,true)
-			var rival:="Même rôle" if game.duel_role<0 else str(game.ROLES[game.duel_role])
-			var selector:=Rect2(l+254,t+394,300,33)
-			buttons.append([selector,"rival"])
-			panel(selector.position.x,selector.position.y,300,33,Color("34575d") if selector.has_point(get_local_mouse_position()) else Color("213338ec"))
-			txt("Adversaire en duel   ·   "+rival+"   ›",l+404,t+416,17,PAPER,true,true)
-			button("practice","PRATIQUE",l,t+435,148)
-			button("duel","DUEL  1 × 1",l+158,t+435,156)
-			button("solo","3 × 3",l+324,t+435,100)
-			button("full","15 × 15",l+434,t+435,120)
-			button("controls","COMMANDES",l,t+501,302)
-			button("quit","QUITTER",l+312,t+501,242)
-			txt(game.message,l,t+595,20,AMBER,true)
+		else:draw_home(l,t)
 		return
 	var hero=game.players.get(game.me)
 	if not hero:return

@@ -11,8 +11,14 @@ const DEFAULTS:={
 }
 const MOUSE:={-1:"Clic gauche",-2:"Clic droit",-3:"Clic milieu",-8:"Souris 4",-9:"Souris 5"}
 const NAMES:={KEY_SHIFT:"Maj",KEY_CTRL:"Ctrl",KEY_SPACE:"Espace",KEY_ENTER:"Entrée",KEY_TAB:"Tab"}
-var bindings:=DEFAULTS.duplicate()
+var defaults:=DEFAULTS.duplicate()
+var bindings:Dictionary
 var path:="user://commandes.cfg"
+
+func _init(macos:=OS.has_feature("macos")):
+	# Godot convertit Ctrl + clic en clic droit sous macOS.
+	if macos:defaults["Courir"]=KEY_ALT
+	bindings=defaults.duplicate()
 
 func read():
 	var cfg:=ConfigFile.new()
@@ -28,7 +34,7 @@ func read():
 	# Conserver les anciennes affectations, même si G, Tab ou V est déjà pris.
 	for action in DEFAULTS:
 		if next.has(action):continue
-		for code in [DEFAULTS[action],KEY_G,KEY_TAB,KEY_F,KEY_B,KEY_T,KEY_X,KEY_Z,KEY_V,KEY_H,KEY_J,KEY_N,KEY_M,KEY_Y,KEY_U,KEY_P]:
+		for code in [defaults[action],KEY_G,KEY_TAB,KEY_F,KEY_B,KEY_T,KEY_X,KEY_Z,KEY_V,KEY_H,KEY_J,KEY_N,KEY_M,KEY_Y,KEY_U,KEY_P]:
 			if next.find_key(code)==null:
 				next[action]=code
 				break
@@ -50,7 +56,7 @@ func assign(action:String,key:int)->bool:
 	return save()
 
 func reset()->bool:
-	bindings=DEFAULTS.duplicate()
+	bindings=defaults.duplicate()
 	return save()
 
 func event_code(e:InputEvent)->int:
@@ -61,6 +67,7 @@ func event_code(e:InputEvent)->int:
 func label(action:String)->String:
 	var k:int=bindings[action]
 	if k<0:return MOUSE[k]
+	if k==KEY_ALT and OS.has_feature("macos"):return "Option"
 	if NAMES.has(k):return NAMES[k]
 	var local:=DisplayServer.keyboard_get_keycode_from_physical(k)
 	return OS.get_keycode_string(local if local!=KEY_NONE else k)
