@@ -1,6 +1,6 @@
 extends Control
 const Soldier=preload("res://scripts/soldat.gd")
-const Supplies=preload("res://scripts/ravitaillement.gd")
+const Tactics=preload("res://scripts/tactique.gd")
 const MINT:=Color("83fad9")
 const AMBER:=Color("ffbc68")
 const RED:=Color("ff735d")
@@ -9,11 +9,7 @@ const INK:=Color("0a151bed")
 const POWERS:=["Soin ciblé","Bouclier","Repli"]
 const CLASSES:=["MÉDECIN","PROTECTION","RECONNAISSANCE"]
 const GRENADES:=["Fumigène","Fragmentation","Détecteur"]
-const DETAILS:=[
-	"Maintiens le soin sur un blessé à moins de 12 m. Relève-le en 2 s.",
-	"Bouclier frontal de 250 PV pendant 5 s. Range-le avant le lancer.",
-	"Vise un ennemi pendant 0,8 s pour signaler sa position à l’équipe."
-]
+const THROWS:=["Masque la vue pendant 5 s","Explose après 1,6 s","Signale les mouvements à 7 m"]
 const WEAPONS:=["Carabine compacte","Fusil de soutien","Fusil à lunette"]
 var game
 var buttons:=[]
@@ -84,6 +80,7 @@ func _input(e):
 				configuring=true
 				tip=""
 			"solo":game.start(1,false)
+			"practice":game.start_practice()
 			"full":game.start(1,false,15)
 			"duel":game.start(1,false,1)
 			"online":game.begin_online()
@@ -118,6 +115,47 @@ func draw_controls(x:float,y:float):
 func _process(_dt):
 	queue_redraw()
 
+func role_line(l:float,y:float,action:String,caption:String,delay:=0):
+	var label:String=keys.label(action)
+	var width:=clampf(bold.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+18,36,140)
+	panel(l,y-22,width,30,AMBER)
+	draw_string(bold,Vector2(l,y),label,HORIZONTAL_ALIGNMENT_CENTER,width,17,INK)
+	var space:=516-width-12
+	if delay:
+		var cooldown:="Recharge %d s"%delay
+		var cw:=font.get_string_size(cooldown,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x
+		txt(cooldown,l+516-cw,y,16,PAPER)
+		space-=cw+12
+	var px:=19
+	while px>13 and bold.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x>space:px-=1
+	txt(caption,l+width+12,y,px,AMBER,true)
+
+func draw_role(l:float,t:float,r:int):
+	panel(l,t,554,280,INK)
+	panel(l,t,4,280,MINT)
+	l+=19
+	txt(CLASSES[r],l,t+30,19,MINT,true)
+	txt("%s   ·   %d coups"%[WEAPONS[r],Soldier.CAPACITY[r]],l+214,t+30,18,PAPER,true)
+	panel(l,t+43,516,1,Color("43515b"))
+	var gesture:="Maintiens" if r==0 else "Appuie"
+	role_line(l,t+80,"Capacité",POWERS[r]+"   ·   "+gesture,Soldier.ABILITY_DELAY[r])
+	match r:
+		0:
+			txt("Pointe un allié blessé à %d m ou moins, sans tirer."%Tactics.HEAL_RANGE,l,t+112,18)
+			txt("Garde-le en vue pour lui rendre jusqu’à 60 PV en 2 s.",l,t+138,18)
+			txt("En duel, tu te soignes toi-même (30 PV maximum).",l,t+164,18)
+		1:
+			txt("Place-toi devant ton équipe, face aux tirs ennemis.",l,t+112,18)
+			txt("Le bouclier a 250 PV et dure jusqu’à 5 s.",l,t+138,18)
+			txt("Range-le d’un second appui avant de tirer ou de lancer.",l,t+164,18)
+		2:
+			txt("Déplace-toi plus vite pendant 3 s pour te mettre à l’abri.",l,t+112,18)
+			txt("Viser met fin au repli.",l,t+138,18)
+			role_line(l,t+172,"Viser","Vise un ennemi 0,8 s pour le signaler.")
+	panel(l,t+190,516,1,Color("43515b"))
+	role_line(l,t+223,"Interagir / aider","Maintiens %d s près d’un allié à terre pour le relever."%(2 if r==0 else 4))
+	role_line(l,t+262,"Grenade",GRENADES[r]+"   ·   "+THROWS[r],Soldier.GRENADE_DELAY[r])
+
 func _draw():
 	buttons.clear()
 	var w:=size.x
@@ -132,7 +170,7 @@ func _draw():
 		var clear:=Color(0.016,0.055,0.065,0)
 		draw_polygon(PackedVector2Array([Vector2.ZERO,Vector2(w*0.84,0),Vector2(w*0.84,h),Vector2(0,h)]),PackedColorArray([shade,clear,clear,shade]))
 		var l:=86.0
-		var t:=y-230.0 if game.paused or game.net else y-293.0
+		var t:=y-230.0 if game.paused or game.net else y-372.0
 		txt("MEDEA",l-6,t+88,120,PAPER,true)
 		if game.paused:
 			if game.online:txt("La partie continue en ligne.",l,t+140,21,AMBER)
@@ -153,20 +191,14 @@ func _draw():
 		else:
 			var r:int=game.chosen
 			for i in 3:button(str(i),game.ROLES[i],l+188*i,t+125,178,i==r)
-			panel(l,t+192,554,123,INK)
-			panel(l,t+192,4,123,MINT)
-			txt(CLASSES[r],l+18,t+222,19,MINT,true)
-			txt("%s   ·   %d coups"%[WEAPONS[r],Soldier.CAPACITY[r]],l+232,t+222,18,PAPER,true)
-			txt(DETAILS[r],l+18,t+258,17,PAPER)
-			var powers:="[%s]  %s  %d s     /     [%s]  %s  %d s"%[keys.label("Capacité"),POWERS[r],Soldier.ABILITY_DELAY[r],keys.label("Grenade"),GRENADES[r],Soldier.GRENADE_DELAY[r]]
-			var font_size:=18
-			while font_size>12 and bold.get_string_size(powers,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x>522:font_size-=1
-			txt(powers,l+18,t+293,font_size,AMBER,true)
+			draw_role(l,t+192,r)
+			t+=157
 			button("online","JOUER EN LIGNE     /     15 × 15",l,t+331,554,true)
 			txt("HORS LIGNE",l,t+420,15,MINT,true)
-			button("duel","DUEL  1 × 1",l,t+435,159)
-			button("solo","3 × 3",l+169,t+435,133)
-			button("full","15 × 15   /   ROBOTS",l+312,t+435,242)
+			button("practice","PRATIQUE",l,t+435,148)
+			button("duel","DUEL  1 × 1",l+158,t+435,156)
+			button("solo","3 × 3",l+324,t+435,100)
+			button("full","15 × 15",l+434,t+435,120)
 			button("controls","COMMANDES",l,t+501,302)
 			button("quit","QUITTER",l+312,t+501,242)
 			txt(game.message,l,t+595,20,AMBER,true)
@@ -179,6 +211,28 @@ func _draw():
 		panel(0,0,w,h,c)
 		panel(0,h-10,w,10,RED)
 	var team:int=hero.team
+	if game.practice:draw_practice(hero,x,y)
+	else:draw_score(team,x)
+	draw_hud(hero,team,w,h,x,y)
+
+func draw_practice(hero:Soldier,x:float,y:float):
+	panel(x-200,25,400,56,INK)
+	panel(x-200,25,4,56,MINT)
+	txt("PRATIQUE",x-180,60,21,MINT,true)
+	var count:="1 cible" if hero.kills==1 else "%d cibles"%hero.kills
+	txt("%s   ·   %d PV rendus"%[count,hero.restored],x-38,60,18,PAPER,true)
+	if hero.hp<=0 or game.gear.scoped or hero.action>0:return
+	var key:String=keys.label("Interagir / aider")
+	if game.near_case>=0:
+		var verb:="Ouvrir le coffre"
+		if hero.chest>=0:
+			verb="Prendre les munitions" if hero.reserve<2*hero.capacity() and game.supplies.delay(hero.chest,hero.role)<=0 else "Fermer le coffre"
+		panel(x-162,y+114,324,35,INK)
+		txt("[%s]   %s"%[key,verb],x,y+138,19,AMBER,true,true)
+	elif hero.role==0 and hero.cooldown<=0 and not hero.keys&Soldier.CHANNEL:
+		txt("Vise l’allié et maintiens [%s] pour le soigner"%keys.label("Capacité"),x,111,19,MINT,true,true)
+
+func draw_score(team:int,x:float):
 	panel(x-178,25,356,65,INK)
 	panel(x-178,25,5,65,MINT)
 	panel(x+173,25,5,65,RED)
@@ -198,6 +252,8 @@ func _draw():
 			status="ALLIÉ" if game.held==team else "ADVERSE"
 			if game.contested:status+="  +1,35/s"
 		txt(status,x,64,16,AMBER,true,true)
+
+func draw_hud(hero:Soldier,team:int,w:float,h:float,x:float,y:float):
 	if game.transfer_time>0:
 		panel(x-248,101,496,37,INK)
 		txt("Changement d’équipe pour équilibrer les effectifs",x,126,18,MINT,true,true)
@@ -220,6 +276,7 @@ func _draw():
 		if not critical and not game.tactics.sees(hero.eye(),p.eye()):continue
 		var pt:Vector2=game.cam.unproject_position(v)
 		var box:=Rect2(pt-Vector2(22,12),Vector2(44,18))
+		if game.practice:box=Rect2(pt-Vector2(68,36),Vector2(136,42))
 		if labels.any(func(r):return r.intersects(box)):continue
 		labels.append(box)
 		var col:=MINT if p.team==team else RED
@@ -231,7 +288,11 @@ func _draw():
 			if critical:txt("+",pt.x-29,pt.y+5,21,AMBER,true,true)
 			panel(pt.x-17,pt.y-4,34,6,INK)
 			panel(pt.x-16,pt.y-3,p.hp*0.32,4,col)
-			if p.team==team and game.players.size()<=8:txt(game.ROLES[p.role]+" "+str(p.slot),pt.x,pt.y-9,15,MINT,true,true)
+			if game.practice:
+				var label:="ALLIÉ" if p.team==team else "%d m"%roundi(hero.position.distance_to(p.position))
+				panel(pt.x-65,pt.y-34,130,25,INK)
+				txt("%s   ·   %d PV"%[label,p.hp],pt.x,pt.y-16,15,col,true,true)
+			elif p.team==team and game.players.size()<=8:txt(game.ROLES[p.role]+" "+str(p.slot),pt.x,pt.y-9,15,MINT,true,true)
 	draw_intel(hero,x,y)
 	if hero.hp>0 and hero.aid<=0 and hero.action<=0:
 		for i in 4:
@@ -261,6 +322,8 @@ func _draw():
 		var detail:String=["SOIN EN COURS","BOUCLIER   %d / 250"%hero.shield,"REPLI"][hero.role]
 		if hero.healing and game.players.has(hero.healing):detail+="   %d PV"%game.players[hero.healing].hp
 		txt(detail,x,y+80,20,MINT,true,true)
+	elif hero.role==0 and hero.keys&Soldier.CHANNEL and game.winner<0 and not game.duel():
+		draw_heal_hint(hero,x,y)
 	elif hero.role==2 and game.gear.scoped:
 		txt("REPÉRAGE   %.1f s"%hero.mark_cd if hero.mark_cd>0 else "REPÉRAGE PRÊT",x,y+132,16,MINT,true,true)
 	if game.winner<0:
@@ -275,6 +338,15 @@ func _draw():
 
 
 	if keys.held("Bilan") or (game.winner>=0 and not game.duel()):draw_board(hero,x,y)
+
+func draw_heal_hint(hero:Soldier,x:float,y:float):
+	if hero.hp<=0 or hero.cooldown>0 or hero.aid>0 or hero.reload_time>0 or hero.swing>0:return
+	var hint:="Pointe un allié blessé à %d m ou moins"%Tactics.HEAL_RANGE
+	if game.patient(hero):
+		hint="Allié à terre   ·   Maintiens [%s] pour le relever"%keys.label("Interagir / aider")
+	elif hero.keys&1:hint="Arrête de tirer, puis relance le soin"
+	elif game.host and not hero.seeking_heal:hint="Relâche puis maintiens la capacité"
+	txt(hint,x,y+80,19,AMBER,true,true)
 
 func draw_ammo(p,w:float,a:float):
 	var l:=w-350
@@ -298,7 +370,7 @@ func draw_ammo(p,w:float,a:float):
 		txt(status,l+150,a-16,17,MINT if game.gain_time>0 else AMBER,true,true)
 
 func draw_stock(p):
-	var pos:Vector3=Supplies.SPOTS[p.chest]+Vector3.UP*0.78
+	var pos:Vector3=game.supplies.spots[p.chest]+Vector3.UP*0.78
 	if game.cam.is_position_behind(pos) or game.gear.scoped:return
 	var pt:Vector2=game.cam.unproject_position(pos)
 	var wait:float=game.supplies.delay(p.chest,p.role)
@@ -311,7 +383,7 @@ func draw_stock(p):
 func draw_supply_marker(p,x:float,y:float):
 	var i:int=game.supplies.nearest(p,false)
 	if i<0:return
-	var pos:Vector3=Supplies.SPOTS[i]+Vector3.UP*0.85
+	var pos:Vector3=game.supplies.spots[i]+Vector3.UP*0.85
 	var local:Vector3=game.cam.to_local(pos)
 	var pt:=Vector2(98 if local.x<0 else 2*x-98,y)
 	if local.z<0:
@@ -388,6 +460,11 @@ func draw_intel(hero,x:float,y:float):
 
 func draw_board(hero,x:float,y:float):
 	panel(0,0,size.x,size.y,Color("061519e8"))
+	if game.practice:
+		txt("BILAN DE PRATIQUE",x,y-105,30,PAPER,true,true)
+		txt("%d tirs   ·   %d dégâts   ·   %d éliminations"%[hero.shots,hero.dealt,hero.kills],x,y-25,24,AMBER,true,true)
+		txt("%d PV rendus   ·   %d repérages"%[hero.restored,hero.spotted],x,y+25,24,MINT,true,true)
+		return
 	var title:="BILAN DE LA MANCHE"
 	if game.winner>=0:title=("VICTOIRE" if hero.team==game.winner else "DÉFAITE")+"     /     %d s"%ceili(game.restart)
 	txt(title,x,y-287,30,PAPER,true,true)

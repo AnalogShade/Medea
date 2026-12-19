@@ -13,8 +13,12 @@ const Display=preload("res://scripts/interface.gd")
 const Gear=preload("res://scripts/equipement.gd")
 const Sounds=preload("res://scripts/sons.gd")
 const Supplies=preload("res://scripts/ravitaillement.gd")
+const Practice=preload("res://scripts/pratique.gd")
 const Bindings=preload("res://scripts/commandes.gd")
-var supplies:=Supplies.new()
+var field_supplies:=Supplies.new()
+var supplies:=field_supplies
+var practice:Practice
+var breakables:=preload("res://scripts/destructibles.gd").new()
 var controls_map:=Bindings.new()
 const POINT:=Vector3(0,0.05,14)
 const ROLES:=["Suture","Rempart","Vigie"]
@@ -101,7 +105,10 @@ func _ready():
 		add_child(ui)
 		menu_camera()
 	make_field()
-	if not graphics and (args.has("serveur") or OS.has_feature("dedicated_server")):
+	# Les parties créées directement par les tests (Game.new()) restent
+	# locales, même si le test est exécuté avec le paquet du serveur.
+	var dedicated:=OS.has_feature("dedicated_server") and not scene_file_path.is_empty()
+	if not graphics and (args.has("serveur") or dedicated):
 		serveur=preload("res://scripts/serveur.gd").new()
 		add_child(serveur)
 		if not serveur.listen(self,args.has("local")):
@@ -166,6 +173,9 @@ func slope(x:float,width:float,z0:float,y0:float,z1:float,y1:float,turn:=0.0):
 	add_child(body)
 
 func make_field():
+	add_child(breakables)
+	breakables.build(decor)
+	tactics.blast.connect(breakables.blast)
 	add_child(supplies)
 	supplies.build(gear)
 	# Rampes de collision sur les marches, indépendantes du maillage de rendu.
@@ -176,6 +186,8 @@ func make_field():
 		slope(10.4*side,4.3,9.48,-0.025,3.48,3.00)
 		slope(10.4*side,4.3,3.55,2.99,2.63,2.98)
 		slope(10.4*side,4.3,2.93,2.92,-2.82,5.91)
+		# Raccorder le haut de la rampe au palier pour la descente à pied.
+		slope(10.4*side,4.3,-2.82,5.91,-3.65,5.77)
 	slope(0,11.5,35.4,-1.0,33.35,-0.31)
 	slope(0,11.5,20.9,-0.36,19.48,0.08)
 	slope(0,11.5,19.53,0.08,18.55,0.0)
@@ -206,7 +218,17 @@ func begin_online():
 	message=""
 	if net.connect_game()!=OK:leave("Connexion impossible.")
 
+func start_practice():
+	practice=Practice.new()
+	add_child(practice)
+	practice.build(gear)
+	supplies=Supplies.new()
+	add_child(supplies)
+	supplies.build(gear,[Practice.CHEST])
+	start(1,false)
+
 func start(id:int,via_web:bool,size_per_team:=3):
+	breakables.apply(0)
 	supplies.reset()
 	tactics.reset()
 	bots.reset()
@@ -233,11 +255,13 @@ func start(id:int,via_web:bool,size_per_team:=3):
 	red=0
 	hit=0
 	if me>0:add_player(me,false)
-	if not online:
+	if practice:
+		for slot in Practice.TARGETS:add_player(slot,true)
+	elif not online:
 		for i in range(2,2*team_size+1):add_player(i,true)
-	if not online and team_size>1:Teams.compose(self)
+		if team_size>1:Teams.compose(self)
 	if graphics:
-		ring.show()
+		ring.visible=not practice and team_size>1
 		wait_mouse_release=Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 		gear.aim_fraction=0
 		gear.kick=0
@@ -254,10 +278,16 @@ func leave(text:=""):
 	online=false
 	paused=false
 	message=text
+	breakables.apply(0)
 	tactics.reset()
 	if fx:fx.reset()
 	for p in players.values():p.queue_free()
 	players.clear()
+	if practice:
+		practice.queue_free()
+		practice=null
+		supplies.queue_free()
+		supplies=field_supplies
 	if sounds:sounds.reset()
 	if graphics:
 		Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
@@ -276,6 +306,7 @@ func add_player(id:int,bot:bool):
 	players[id]=p
 	if id==me:p.role=chosen
 	p.spawn()
+	if practice:practice.place(p)
 	if id==me:
 		yaw=p.yaw
 		pitch=0
@@ -326,6 +357,7 @@ func _unhandled_input(e):
 			"Recharger":buffered|=8
 			"Capacité":buffered|=16
 			"Grenade":buffered|=Soldier.GRENADE
+			"Corps à corps":buffered|=Soldier.MELEE
 			"Interagir / aider":buffered|=Soldier.INTERACT
 	if e is InputEventMouseMotion:
 		var scale_aim:=mouse_scale*tan(deg_to_rad(cam.fov*0.5))
@@ -348,7 +380,7 @@ func controls(p:Soldier):
 	if controls_map.held("Viser"):p.keys|=32
 	if controls_map.held("Interagir / aider"):p.keys|=64
 	if controls_map.held("S’accroupir"):p.keys|=Soldier.CROUCH
-	if not host and net:net.pending_bits|=p.keys&(29|Soldier.INTERACT|Soldier.GRENADE)
+	if not host and net:net.pending_bits|=p.keys&(29|Soldier.INTERACT|Soldier.GRENADE|Soldier.MELEE)
 
 func _physics_process(dt):
 	timer+=1
@@ -365,7 +397,8 @@ func _physics_process(dt):
 			for p in players.values():
 				if winner>=0:break
 				if p.bot:
-					if timer%4==p.slot%4:brain(p)
+					if practice:practice.update_target(p,hero,dt)
+					elif timer%4==p.slot%4:brain(p)
 				elif p.slot!=me:
 					p.since_input+=dt
 					if p.since_input>0.35:
@@ -373,7 +406,7 @@ func _physics_process(dt):
 						p.move=Vector2.ZERO
 				tick(p,dt)
 				if winner>=0:break
-			if winner<0:control_point(dt)
+			if winner<0 and not practice:control_point(dt)
 		else:
 			restart=maxf(restart-dt,0)
 			if restart<=0:
@@ -381,16 +414,17 @@ func _physics_process(dt):
 				if hero:
 					yaw=hero.yaw
 					pitch=0
-		if serveur and timer%2==0:serveur.broadcast()
+		if serveur and online and timer%2==0:serveur.broadcast()
 	else:
 		if timer%2==0:
 			hero.role=chosen
 			net.send_input(hero)
 		if winner<0:hero.travel(dt)
 		for p in players.values():
+			p.swing=maxf(0,p.swing-dt)
 			if p.slot!=me:p.position=p.position.lerp(p.target,0.32)
 	if graphics:
-		ring.visible=players.size()>2
+		ring.visible=not practice and players.size()>2
 		near_case=supplies.nearest(hero,true) if hero.hp>0 else -1
 		supplies.animate(players,dt)
 		gain_time=maxf(0,gain_time-dt)
@@ -420,6 +454,7 @@ func finish_duel(loser:Soldier):
 
 func new_round():
 	if sounds:sounds.reset()
+	breakables.apply(0)
 	supplies.reset()
 	gain_time=0
 	tactics.reset()
@@ -469,13 +504,20 @@ func patient(p:Soldier)->int:
 	return 0
 
 func respawn(p:Soldier):
+	if practice:
+		p.spawn()
+		practice.place(p)
+		if p.slot==me:
+			yaw=p.yaw
+			pitch=0
+		return
 	# Une nouvelle vie permet d'essayer une autre approche. Ne pas déplacer
 	# les coéquipiers ni modifier les places réservées au prochain départ.
 	var lane:=p.spawn_lane
 	if not p.bot and not duel():
 		for step in [5,10,0]:
 			var candidate:int=(p.entry+step)%15
-			var pos:=p.start_position(candidate)
+			var pos:=p.reinforcement_position(candidate)
 			var clear:=true
 			for q:Soldier in players.values():
 				if p==q:continue
@@ -486,7 +528,7 @@ func respawn(p:Soldier):
 			if clear:
 				lane=candidate
 				break
-	p.spawn(lane)
+	p.spawn(lane,true)
 	if p.slot==me:
 		yaw=p.yaw
 		pitch=0
@@ -509,13 +551,23 @@ func tick(p:Soldier,dt:float):
 		return
 	if p.hp==0:
 		p.keys=0
+		if practice:p.down=minf(p.down,2.0)
 		p.down=maxf(0,p.down-dt)
 		if p.down<=0:respawn(p)
 		return
 	p.advance_reload(dt)
 	var interact:=bool(p.keys&Soldier.INTERACT)
 	var requests:=p.keys
-	p.keys&=~(4|8|Soldier.INTERACT|Soldier.GRENADE)
+	p.keys&=~(4|8|Soldier.INTERACT|Soldier.GRENADE|Soldier.MELEE)
+	if p.swing>0:
+		var before:=p.swing
+		p.swing=maxf(0,before-dt)
+		var impact:=Soldier.SWING-Soldier.CONTACT+0.00001
+		if before>impact:
+			var contact:=strike_target(p)
+			if p.swing<=impact:strike(p,contact)
+		p.keys&=~16
+		return
 	if p.chest>=0 and supplies.nearest(p,true)!=p.chest:p.chest=-1
 	var ally_id:=patient(p) if interact or p.keys&64 else 0
 	if ally_id and p.keys&64 and p.damaged<=0:
@@ -536,6 +588,16 @@ func tick(p:Soldier,dt:float):
 		return
 	p.aid=0
 	p.aiding=0
+	if requests&Soldier.MELEE and p.action<=0 and p.reload_time<=0:
+		p.seeking_heal=false
+		p.swing=Soldier.SWING
+		p.swing_pitch=p.pitch
+		p.chest=-1
+		p.safe=0
+		p.focus=0
+		p.observing=0
+		p.keys&=~16
+		return
 	tactics.ability(p,dt)
 	p.keys&=~16
 	tactics.observe(p,dt)
@@ -547,8 +609,38 @@ func tick(p:Soldier,dt:float):
 	elif requests&8:p.begin_reload()
 	if p.keys&1 and p.next_shot<=0:fire(p)
 
+func strike_target(p:Soldier)->Dictionary:
+	var origin:=p.eye()
+	var end:=origin+p.aim()*Soldier.REACH
+	var exclude:=[p.get_rid()]
+	var hit_info:=ray(origin,end,exclude,3)
+	p.swing_pitch=p.pitch
+	# Au contact, la main courante passe sous le réticule. Balayer vers
+	# le bas depuis les yeux, sans jamais prolonger un rayon à travers un mur.
+	if hit_info.is_empty() and p.pitch<=0.12:
+		for angle in [0.22,0.42,0.55,0.70,0.83,1.0,1.12,1.28]:
+			var dir:=-Basis.from_euler(Vector3(-angle,p.yaw,0)).z
+			var low:=ray(origin,origin+dir*Soldier.REACH,exclude,3)
+			if low and low.collider in breakables.obstacles:
+				p.swing_pitch=-angle
+				return low
+	return hit_info
+
+func strike(p:Soldier,hit_info:Dictionary):
+	var origin:=p.eye()
+	var end:=origin+p.aim()*Soldier.REACH
+	var guard:=tactics.barrier(origin,hit_info.get("position",end))
+	if guard:
+		tactics.block(guard,Soldier.MELEE_DAMAGE,p.team)
+	elif hit_info:
+		var target=hit_info.collider
+		if target is Soldier:
+			tactics.damage(p,target,Soldier.MELEE_DAMAGE)
+		elif target is StaticBody3D:
+			breakables.smash(target)
+
 func fire(p:Soldier):
-	if p.hp<=0 or p.ammo<=0 or p.reload_time>0 or p.action>0 or p.aid>0:return
+	if p.hp<=0 or p.ammo<=0 or p.reload_time>0 or p.action>0 or p.aid>0 or p.swing>0:return
 	p.shots+=1
 	p.ammo-=1
 	p.next_shot=Soldier.CADENCE[p.role]

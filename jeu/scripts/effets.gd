@@ -10,9 +10,29 @@ var trim:StandardMaterial3D
 var glass:StandardMaterial3D
 var lights:=[]
 var seen:={}
+var rubble:Array[Shard]=[]
+var rng:=RandomNumberGenerator.new()
+var dust:=StandardMaterial3D.new()
+
+class Shard:
+	var node:MeshInstance3D
+	var velocity:Vector3
+	var spin:Vector3
+	var radius:float
+	var life:float
 
 func setup(match_node):
 	game=match_node
+	var puff:=GradientTexture2D.new()
+	puff.fill=GradientTexture2D.FILL_RADIAL
+	puff.fill_from=Vector2(0.5,0.5)
+	puff.fill_to=Vector2(1,0.5)
+	puff.gradient=Gradient.new()
+	puff.gradient.colors=PackedColorArray([Color("d6c7af8c"),Color("d6c7af00")])
+	dust.albedo_texture=puff
+	dust.billboard_mode=BaseMaterial3D.BILLBOARD_ENABLED
+	dust.billboard_keep_scale=true
+	dust.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
 	alloy=game.gear.paint(Color("243137"),0.65)
 	trim=game.gear.paint(Color("566663"),0.44)
 	glass=game.gear.paint(Color("47757e42"),0.08)
@@ -53,6 +73,95 @@ void fragment(){
 func reset():
 	for prop in props.values():prop.queue_free()
 	props.clear()
+	for shard in rubble:shard.node.queue_free()
+	rubble.clear()
+
+func broken_slab(block:BoxMesh)->Mesh:
+	var arrays:=block.get_mesh_arrays()
+	var points:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+	var shear:=Vector2(rng.randf_range(-0.8,0.8),rng.randf_range(-0.5,0.5))
+	for i in points.size():
+		var v:=points[i]
+		points[i].x+=shear.dot(Vector2(v.y,v.z))*signf(v.x)*0.85
+	arrays[Mesh.ARRAY_VERTEX]=points
+	var mesh:=ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	return mesh
+
+# Les éclats sont purement visuels. Ils rebondissent sur le terrain sans
+# pouvoir bloquer une capsule, une grenade ou le tir d'un autre joueur.
+func fracture(rail:MeshInstance3D):
+	var center:Vector3=rail.get_meta("centre")
+	var axis:Vector3=rail.get_meta("axe")
+	game.sounds.play("pierre",false,center,-3,38,0.65)
+	game.sounds.play("reception",false,center,-5,28,0.78)
+	if center.distance_squared_to(game.cam.position)>45*45:return
+	var stone:StandardMaterial3D=game.decor.mats["Mat_006"].duplicate()
+	stone.uv1_scale=Vector3(0.12,0.10,1)
+	var chip:=PrismMesh.new()
+	chip.size=Vector3(0.08,0.077,0.063)
+	var column:=CylinderMesh.new()
+	column.radial_segments=7
+	column.top_radius=0.048
+	column.bottom_radius=0.084
+	column.height=0.29
+	var cloud:=QuadMesh.new()
+	var slab:=BoxMesh.new()
+	slab.size=Vector3(axis.length()/8,0.145,0.31)
+	for i in 68:
+		var shard:=Shard.new()
+		var pos:=center+axis*(rng.randf()-0.5)
+		if i>=48:
+			shard.node=piece(self,cloud,dust,pos+Vector3.UP*rng.randf_range(-0.12,0.35))
+			shard.life=rng.randf_range(0.42,0.76)
+			shard.velocity=Vector3(rng.randf_range(-0.6,0.6),rng.randf_range(0.25,1.1),rng.randf_range(-0.6,0.6))
+			rubble.append(shard)
+			continue
+		var mesh:Mesh=chip
+		if i<8:
+			mesh=broken_slab(slab)
+			pos=center+axis*((i+0.5)/8-0.5)
+			pos.y+=0.32
+		elif i<20:
+			mesh=column
+			pos.y+=rng.randf_range(-0.21,0.04)
+		else:pos.y+=rng.randf_range(-0.12,0.38)
+		shard.node=piece(self,mesh,stone,pos)
+		shard.node.rotation.y=atan2(-axis.z,axis.x)
+		shard.node.scale=Vector3.ONE*rng.randf_range(0.72,1.04)
+		shard.radius=0.09 if i<20 else 0.028
+		shard.life=rng.randf_range(1.3,2.1)
+		var force:=1.0 if i<20 else 2.0
+		shard.velocity=Vector3(rng.randf_range(-1.4,1.4),rng.randf_range(0.4,2.2),rng.randf_range(-1.4,1.4))*force
+		shard.spin=Vector3(rng.randf_range(-7,7),rng.randf_range(-4,4),rng.randf_range(-7,7))*force
+		rubble.append(shard)
+
+func fall(dt:float):
+	for i in range(rubble.size()-1,-1,-1):
+		var shard:=rubble[i]
+		shard.life-=dt
+		if shard.life<=0:
+			shard.node.queue_free()
+			rubble.remove_at(i)
+			continue
+		if shard.node.material_override==dust:
+			shard.node.position+=shard.velocity*dt
+			shard.node.scale=Vector3.ONE*(1.35-shard.life*1.5)
+			shard.node.transparency=1-smoothstep(0,0.55,shard.life)
+			continue
+		if shard.life<0.25:shard.node.scale*=shard.life/(shard.life+dt)
+		if shard.velocity.is_zero_approx():continue
+		shard.velocity.y-=18*dt
+		var pos:=shard.node.position
+		var end:=pos+shard.velocity*dt
+		var hit:Dictionary=game.ray(pos,end+shard.velocity.normalized()*shard.radius,[],1)
+		if hit:
+			end=hit.position+hit.normal*shard.radius
+			shard.velocity=shard.velocity.bounce(hit.normal)*0.32
+			shard.spin*=0.45
+			if hit.normal.y>0.6 and shard.velocity.length_squared()<0.45:shard.velocity=Vector3.ZERO
+		shard.node.position=end
+		shard.node.rotation+=shard.spin*dt
 
 func piece(parent:Node3D,mesh:Mesh,mat:Material,pos:=Vector3.ZERO):
 	var part:=MeshInstance3D.new()
@@ -156,6 +265,7 @@ func device(d:Tactics.Device,dt:float):
 		root.set_meta("alert",d.alert>0)
 
 func sync(dt:float):
+	fall(dt)
 	seen.clear()
 	for p:Soldier in game.players.values():
 		if p.role==1 and p.action>0 and p.shield>0:panel(p)

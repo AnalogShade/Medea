@@ -5,11 +5,11 @@ const CAPACITY:=[30,40,5]
 # Les trois premières places desservent trois voies. Décaler les suivantes
 # pour répartir aussi les rôles des robots (cycle de trois) entre les voies.
 const DEPLOYMENT:=[0,5,10, 6,11,1, 12,2,7, 3,8,13, 9,14,4]
-const ALLEY:=[
+const ALLEY_REINFORCEMENTS:=[
 	Vector3(-3.1,-0.87,47),Vector3(3.1,-0.87,47),Vector3(-4.7,-0.87,48.5),
 	Vector3(4.7,-0.87,48.5),Vector3(-3.1,-0.87,50)
 ]
-const TERRACE:=[
+const TERRACE_REINFORCEMENTS:=[
 	Vector3(-1.5,5.9,-7.2),Vector3(1.5,5.9,-7.2),Vector3(-3.0,5.9,-7.6),
 	Vector3(3.0,5.9,-7.6),Vector3(0,5.9,-7.6)
 ]
@@ -20,6 +20,11 @@ const ABILITY_DELAY:=[8.0,18.0,12.0]
 const GRENADE_DELAY:=[22.0,25.0,24.0]
 const GRENADE:=512
 const CHANNEL:=1024
+const MELEE:=2048
+const SWING:=0.6
+const CONTACT:=0.2
+const REACH:=1.45
+const MELEE_DAMAGE:=40
 const INTERACT:=256
 const RELOAD_SECONDS:=1.8
 const STANDING_HEIGHT:=1.82
@@ -30,6 +35,7 @@ const LOW_CLIPS:=["Local_Accroupi_Avant","Local_Accroupi_Arriere","Local_Accroup
 var slot:int
 var spawn_lane:=-1
 var entry:=-1
+var reinforcement:=false
 var team:int
 var reverse_start:=false
 var team_size:=3
@@ -52,8 +58,12 @@ var revived:=false
 var safe:=0.0
 var ability_seq:=0
 var grenade_seq:=0
+var melee_seq:=0
+var swing:=0.0
+var swing_pitch:=0.0
 var grenade_cd:=0.0
 var shield:=0
+var seeking_heal:=false
 var healing:=0
 var healing_time:=0.0
 var aiding:=0
@@ -128,6 +138,7 @@ func setup(id:int,ai:bool):
 
 func clear_action():
 	action=0
+	seeking_heal=false
 	healing=0
 	healing_time=0
 	shield=0
@@ -157,39 +168,55 @@ func wing(lane:=entry)->int:
 	if lane<5:return 0
 	return -1 if lane<10 else 1
 
+# À l'ouverture, même les flancs partent du fond de la carte.
+# Les rangs de l'allée restent à couvert derrière les deux conteneurs.
 func start_position(lane:int)->Vector3:
-	var alley:=end_of_field()==0
-	if team_size==1:
-		return Vector3(0,-0.8,40) if alley else Vector3(9.2,5.9,-3.8)
 	var side:=wing(lane)
-	if side==0:return ALLEY[lane] if alley else TERRACE[lane]
+	var index:=lane%5
+	if end_of_field()==0:
+		if side==0:
+			return Vector3(4.6 if index%2 else -4.6,-1.63,55.3+1.15*floori(index/2.0))
+		return Vector3(side*(6.0 if index%2==0 else 7.4),-1.5,55.5+index*0.6)
+	if side==0:
+		return Vector3([-1.35,1.35,-0.7,0.7,0.0][index],5.78,-6.75 if index in [0,1,4] else -8.0)
+	return Vector3(side*(2.1+index*0.65),5.78,-8.0 if index%2==0 else -6.75)
+
+# Après une élimination, les trois abris avancés restent disponibles.
+func reinforcement_position(lane:int)->Vector3:
+	var alley:=end_of_field()==0
+	var side:=wing(lane)
+	if side==0:return ALLEY_REINFORCEMENTS[lane] if alley else TERRACE_REINFORCEMENTS[lane]
 	var index:=lane%5
 	var offset:float=[0.0,-1.1,1.1,0.55,-0.55][index]
 	var row:float=[0.0,1.1,1.1,2.4,2.4][index]
 	if alley:return Vector3(side*(15.9+offset),-0.03 if side<0 else -0.5,39.4+row)
 	return Vector3(side*(22.2+offset),0.03,4.85-row*0.83)
 
-func spawn(lane:=spawn_lane):
+func spawn(lane:=spawn_lane,reinforcing:=false):
 	entry=lane
+	reinforcement=reinforcing
 	flank=-1 if lane%2==0 else 1
-	position=start_position(lane)
+	position=reinforcement_position(lane) if reinforcing else start_position(lane)
 	var side:=wing()
 	var alley:=end_of_field()==0
 	var exit_pos:Vector3
 	if side==0:
 		exit_pos=Vector3(0,0,42) if alley else Vector3(flank*10,0,-6.3)
+	elif not reinforcing:
+		exit_pos=Vector3(side*11,0,45) if alley else Vector3(side*10,0,-6.3)
 	else:
 		exit_pos=Vector3(side*10.8,0,38.5) if alley else Vector3(side*15,0,2.6)
 	yaw=atan2(position.x-exit_pos.x,position.z-exit_pos.z)
-	if team_size==1:yaw=0 if alley else PI
 	pitch=0
 	velocity=Vector3.ZERO
 	hp=100
 	down=0
-	safe=2.5 if team_size==1 else 4.5
+	safe=4.5 if reinforcing else 8.5
 	refill()
 	set_low(false)
 	aid=0
+	swing=0
+	swing_pitch=0
 	reload_time=0
 	damage_reset()
 	clear_action()
@@ -234,8 +261,15 @@ func set_low(low:bool):
 	hurt_shape.position.y=height/2
 
 func begin_reload():
-	if hp>0 and ammo<capacity() and reserve>0 and reload_time<=0:
+	if hp>0 and ammo<capacity() and reserve>0 and reload_time<=0 and swing<=0:
 		reload_time=RELOAD_SECONDS
+
+# Même courbe pour les deux vues. Armé, accélération, contact puis retour.
+func strike_pose()->Vector2:
+	var t:=SWING-swing
+	var pull:=smoothstep(0,0.10,t)*(1-smoothstep(0.10,CONTACT,t))
+	var thrust:=smoothstep(0.09,CONTACT,t)*(1-smoothstep(0.23,0.52,t))
+	return Vector2(pull,thrust)
 
 func advance_reload(dt:float):
 	if reload_time<=0:return
@@ -331,6 +365,12 @@ class WeaponPose extends SkeletonModifier3D:
 	var owner_body:CharacterBody3D
 	var wrist:int
 	var fingers:int
+	var left_arm:int
+	var elbow:int
+	var fist:int
+	var knuckles:int
+	var digits:Array[int]=[]
+	var right_arm:int
 	var spine:int
 	var hips:int
 	var head:int
@@ -339,6 +379,14 @@ class WeaponPose extends SkeletonModifier3D:
 	func bind(skeleton:Skeleton3D):
 		wrist=skeleton.find_bone("mixamorig_RightHand")
 		fingers=skeleton.find_bone("mixamorig_RightHandMiddle1")
+		left_arm=skeleton.find_bone("mixamorig_LeftArm")
+		elbow=skeleton.find_bone("mixamorig_LeftForeArm")
+		fist=skeleton.find_bone("mixamorig_LeftHand")
+		knuckles=skeleton.find_bone("mixamorig_LeftHandMiddle1")
+		for finger in ["Index","Middle","Ring","Pinky","Thumb"]:
+			for joint in [1,2]:
+				digits.append(skeleton.find_bone("mixamorig_LeftHand"+finger+str(joint)))
+		right_arm=skeleton.find_bone("mixamorig_RightArm")
 		spine=skeleton.find_bone("mixamorig_Spine2")
 		hips=skeleton.find_bone("mixamorig_Hips")
 		head=skeleton.find_bone("mixamorig_Head")
@@ -374,18 +422,57 @@ class WeaponPose extends SkeletonModifier3D:
 			sk.set_bone_global_pose(leg.y,knee)
 			sk.set_bone_global_pose(leg.z,foot)
 
+	# Conserver les longueurs du bras et le cycle de marche sous le geste.
+	func punch(sk:Skeleton3D,tilt:Basis,pose:Vector2,weight:float):
+		var right:=sk.get_bone_global_pose(right_arm)
+		right.basis=Basis(Vector3.RIGHT,weight*0.57)*right.basis
+		sk.set_bone_global_pose(right_arm,right)
+		var arm:=sk.get_bone_global_pose(left_arm)
+		var fore:=sk.get_bone_global_pose(elbow)
+		var hand:=sk.get_bone_global_pose(fist)
+		var upper:=fore.origin-arm.origin
+		var lower:=hand.origin-fore.origin
+		var palm:=sk.get_bone_global_pose(knuckles).origin-hand.origin
+		var axis:=tilt*Vector3(0.20-0.43*pose.y,0.18,1).normalized()
+		var d:=lerpf(0.23,upper.length()+lower.length()-0.006,pose.y)
+		var along:=(upper.length_squared()-lower.length_squared()+d*d)/(2*d)
+		var pole:=(tilt*Vector3(0.55,-1,0)).slide(axis).normalized()
+		var joint:=axis*along+pole*sqrt(maxf(0,upper.length_squared()-along*along))
+		var turn:=Quaternion(upper.normalized(),joint.normalized())
+		arm.basis=Basis(Quaternion.IDENTITY.slerp(turn,weight))*arm.basis
+		sk.set_bone_global_pose(left_arm,arm)
+		turn=Quaternion(lower.normalized(),(axis*d-joint).normalized())
+		fore.origin=sk.get_bone_global_pose(elbow).origin
+		fore.basis=Basis(Quaternion.IDENTITY.slerp(turn,weight))*fore.basis
+		sk.set_bone_global_pose(elbow,fore)
+		hand.origin=sk.get_bone_global_pose(fist).origin
+		turn=Quaternion(palm.normalized(),axis)
+		hand.basis=Basis(axis,-2.48*weight)*Basis(Quaternion.IDENTITY.slerp(turn,weight))*hand.basis
+		sk.set_bone_global_pose(fist,hand)
+		var curl:=(sk.get_bone_global_pose(digits[6]).origin-sk.get_bone_global_pose(digits[0]).origin).normalized()
+		var thumb:=axis.cross(curl).normalized()
+		for i in digits.size():
+			var joint_pose:=sk.get_bone_global_pose(digits[i])
+			var degrees:float=[73,32,44,32,33,29,32,26,20,29][i]
+			joint_pose.basis=Basis(curl if i<8 else thumb,deg_to_rad(degrees)*weight)*joint_pose.basis
+			sk.set_bone_global_pose(digits[i],joint_pose)
+
 	func _process_modification():
 		if not gun.visible:return
 		var sk:=get_skeleton()
 		if owner_body.crouched:bend(sk)
-		var angle:float=clampf(owner_body.pitch,-1.1,1.1)
+		var pose:Vector2=owner_body.strike_pose()
+		var weight:=minf(1,pose.x+pose.y)
+		var angle:=clampf(lerpf(owner_body.pitch,owner_body.swing_pitch,pose.y),-1.1,1.1)
 		var torso:=sk.get_bone_global_pose(spine)
-		torso.basis=Basis(Vector3.RIGHT,-angle)*torso.basis
+		var tilt:=Basis(Vector3.RIGHT,-angle)
+		torso.basis=tilt*Basis(Vector3.UP,0.32*pose.x-0.58*pose.y)*torso.basis
+		torso.origin+=tilt*Vector3(0,-0.045,0.13)*pose.y
 		sk.set_bone_global_pose(spine,torso)
+		if weight>0:punch(sk,tilt,pose,weight)
 		var palm:=sk.get_bone_global_pose(wrist).origin.lerp(sk.get_bone_global_pose(fingers).origin,0.68)
 		var reload_t:=sin(PI*clampf(owner_body.reload_time/RELOAD_SECONDS,0,1))
 		var dip:=0.13 if owner_body.clip=="Local_Course_Fusil" else 0.0
-		var tilt:=Basis(Vector3.RIGHT,-angle)
 		var pivot:=palm+tilt*Vector3(0.042,0.0,0)
-		var direction:=tilt*Basis.from_euler(Vector3(0.37*reload_t-dip,PI+0.12,0.28*reload_t))
+		var direction:=tilt*Basis.from_euler(Vector3(0.37*reload_t-dip-0.52*weight,PI+0.12,0.28*reload_t-0.4*weight))
 		gun.global_transform=sk.global_transform*Transform3D(direction,pivot)

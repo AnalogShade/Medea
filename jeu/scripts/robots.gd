@@ -47,21 +47,30 @@ func route(p:Soldier)->Array[Vector3]:
 	var offset:=(p.spawn_lane%5-2)*0.42
 	var path:Array[Vector3]=[]
 	var support:=p.role==2 and p.team_size==15
-	if wing==0:
-		if alley:
-			path.append(Vector3(offset,0,45))
-			path.append(Vector3(offset,0,40))
-			if support:
-				p.lookout=path.size()
-				path.append(Vector3(offset,0,29+offset*2))
-			path.append(Vector3(offset,0,19))
-		else:
-			var x:=branch*(10.35+offset*0.45)
-			path.append(Vector3(x,0,-6.55))
-			if support:
-				p.lookout=path.size()
-				path.append(Vector3(x,0,3.5))
-			path.append(Vector3(x,0,10.6))
+	if not alley and (wing==0 or not p.reinforcement):
+		# Les deux escaliers desservent aussi les flancs au premier départ.
+		var x:=branch*(10.35+offset*0.45)
+		path.append(Vector3(x,0,-6.55))
+		if support and wing==0:
+			p.lookout=path.size()
+			path.append(Vector3(x,0,3.5))
+		path.append(Vector3(x,0,10.6 if p.reinforcement else 10.0))
+		if support and wing!=0:
+			p.lookout=path.size()
+			path.append(Vector3(wing*14.0,0,9.8+offset))
+			path.append(Vector3(wing*9.3,0,9.95))
+		if game.duel():
+			path.append(Vector3(0,0,14))
+			path.append(Vector3(0,0,46))
+			path.append(Vector3(0,0,55))
+			return path
+	elif wing==0:
+		path.append(Vector3(offset,0,45))
+		path.append(Vector3(offset,0,40))
+		if support:
+			p.lookout=path.size()
+			path.append(Vector3(offset,0,29+offset*2))
+		path.append(Vector3(offset,0,19))
 	else:
 		# Une partie du groupe contourne l'abri par l'extérieur.
 		var outside:=p.spawn_lane%5 in [2,3]
@@ -95,10 +104,6 @@ func route(p:Soldier)->Array[Vector3]:
 	return path
 
 func approach(p:Soldier)->Vector3:
-	if game.duel():
-		if p.position.z<9.75:return Vector3(9.6,0,10.8)
-		if absf(p.position.x)>6:return Vector3(5,0,13.5)
-		return game.POINT+Vector3(0,0,-2.3)
 	if p.route.is_empty():p.route=route(p)
 	var lane:=p.spawn_lane
 	# Deux renforts par voie, répartis entre les trois rôles dans chaque camp.
@@ -111,6 +116,7 @@ func approach(p:Soldier)->Vector3:
 		delta.y=0
 		if delta.length_squared()>1.0:return step
 		p.phase+=1
+	if game.duel():return game.POINT
 	var side:=1.0 if p.end_of_field()==0 else -1.0
 	var wing:=p.wing()
 	var branch:=p.flank if wing==0 else wing
@@ -251,7 +257,12 @@ func think(p:Soldier):
 		if p.phase==p.lookout and Vector2(p.position.x-goal.x,p.position.z-goal.z).length_squared()<4:
 			face(p,game.POINT+Vector3.UP*1.5)
 		else:face(p,goal+Vector3.UP*1.5)
-		# Le trajet de l'allée est le plus long, la terrasse descend à pied.
+		# À l'ouverture, avancer au pas et compenser le trajet plus court
+		# de la terrasse. Reprendre l'allure normale dès le contact.
+		if not p.reinforcement and p.safe>0:
+			move_to(p,goal)
+			if p.end_of_field()==1:p.move*=0.6
+			return
 		if p.end_of_field()==0 and p.phase<p.route.size() and p.position.distance_to(game.POINT)>10:p.keys|=2
 		if p.role==2 and p.safe<=0 and not p.keys&8:
 			if p.position.distance_to(game.POINT)<14 or p.phase==p.lookout:

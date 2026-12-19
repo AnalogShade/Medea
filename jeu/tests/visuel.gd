@@ -19,12 +19,23 @@ func press(code:int,on:bool):
 	Input.parse_input_event(e)
 	Input.flush_buffered_events()
 
+func mouse(button:MouseButton,on:bool):
+	var e:=InputEventMouseButton.new()
+	e.button_index=button
+	e.pressed=on
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
 func run():
 	game=load("res://main.tscn").instantiate()
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.set_quality(1)
 	await capture("accueil")
+	for r in [0,2]:
+		game.chosen=r
+		await capture("fiche_"+game.ROLES[r])
+	game.chosen=1
 	game.ui.configuring=true
 	await capture("commandes")
 	game.controls_map.path="user://visuel-%d.cfg"%OS.get_process_id()
@@ -32,6 +43,10 @@ func run():
 	press(KEY_C,true)
 	press(KEY_C,false)
 	if game.controls_map.bindings["S’accroupir"]!=KEY_C:failed+=1
+	game.ui.waiting="Corps à corps"
+	mouse(MOUSE_BUTTON_XBUTTON1,true)
+	mouse(MOUSE_BUTTON_XBUTTON1,false)
+	if game.controls_map.bindings["Corps à corps"]!=-MOUSE_BUTTON_XBUTTON1:failed+=1
 	press(KEY_ESCAPE,true)
 	press(KEY_ESCAPE,false)
 	if game.ui.configuring:failed+=1
@@ -52,6 +67,18 @@ func run():
 	p.clear_action()
 	game.fx.sync(0.1)
 	game.auto_test=false
+	# La même commande, même réaffectée, produit une seule pression et un maintien.
+	game.controls_map.assign("Capacité",KEY_K)
+	for role in [0,2,1]:
+		p.role=role
+		press(KEY_K,true)
+		game.controls(p)
+		if not p.keys&16 or not p.keys&game.Soldier.CHANNEL:failed+=1
+		game.controls(p)
+		if p.keys&16 or not p.keys&game.Soldier.CHANNEL:failed+=1
+		press(KEY_K,false)
+		game.controls(p)
+		if p.keys&(16|game.Soldier.CHANNEL):failed+=1
 	press(KEY_C,true)
 	game.controls(p)
 	if not p.keys&128:failed+=1
@@ -70,6 +97,12 @@ func run():
 	game.controls(p)
 	if not p.keys&game.Soldier.GRENADE:failed+=1
 	press(game.controls_map.bindings["Grenade"],false)
+	mouse(MOUSE_BUTTON_XBUTTON1,true)
+	game.controls(p)
+	if not p.keys&game.Soldier.MELEE:failed+=1
+	mouse(MOUSE_BUTTON_XBUTTON1,false)
+	game.controls(p)
+	if p.keys&game.Soldier.MELEE:failed+=1
 	game.auto_test=true
 	game.controls_map.reset()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(game.controls_map.path))

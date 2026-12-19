@@ -6,7 +6,8 @@ const DEFAULTS:={
 	"Sauter":KEY_SPACE, "S’accroupir":KEY_SHIFT, "Courir":KEY_CTRL,
 	"Tirer":-MOUSE_BUTTON_LEFT, "Viser":-MOUSE_BUTTON_RIGHT,
 	"Recharger":KEY_R, "Interagir / aider":KEY_E, "Capacité":KEY_Q,
-	"Qualité graphique":KEY_F3, "Grenade":KEY_G, "Bilan":KEY_TAB
+	"Qualité graphique":KEY_F3, "Grenade":KEY_G, "Bilan":KEY_TAB,
+	"Corps à corps":KEY_V
 }
 const MOUSE:={-1:"Clic gauche",-2:"Clic droit",-3:"Clic milieu",-8:"Souris 4",-9:"Souris 5"}
 const NAMES:={KEY_SHIFT:"Maj",KEY_CTRL:"Ctrl",KEY_SPACE:"Espace",KEY_ENTER:"Entrée",KEY_TAB:"Tab"}
@@ -22,7 +23,7 @@ func read():
 		var key=cfg.get_value("commandes",action)
 		if not key is int or not valid(key) or next.find_key(key)!=null:return
 		next[action]=key
-	# Conserver les anciennes affectations, même si G ou Tab est déjà pris.
+	# Conserver les anciennes affectations, même si G, Tab ou V est déjà pris.
 	for action in DEFAULTS:
 		if next.has(action):continue
 		for code in [DEFAULTS[action],KEY_G,KEY_TAB,KEY_F,KEY_B,KEY_T,KEY_X,KEY_Z,KEY_V,KEY_H,KEY_J,KEY_N,KEY_M,KEY_Y,KEY_U,KEY_P]:

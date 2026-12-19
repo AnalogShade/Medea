@@ -39,6 +39,7 @@ func run():
 	var p:Game.Soldier=game.players[1]
 	var q:Game.Soldier=game.players[2]
 	p.position=Vector3(2.8,0.1,19)
+	p.yaw=0
 	q.position=Vector3(-9,0,13)
 	q.bot=false
 	game.cam.position=p.eye()

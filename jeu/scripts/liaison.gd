@@ -3,15 +3,16 @@ extends RefCounted
 const Soldier=preload("res://scripts/soldat.gd")
 const Supplies=preload("res://scripts/ravitaillement.gd")
 const Tactics=preload("res://scripts/tactique.gd")
-const VERSION:=3
-const INPUT_SIZE:=14
+const VERSION:=4
+const INPUT_SIZE:=15
 const EFFECTS:=240
 const BOARD:=241
 const DEVICE_SIZE:=10
 const MARK_SIZE:=8
 const STATS_SIZE:=13
-const HEADER:=8+Supplies.STOCKS
-const PLAYER_SIZE:=36
+const BREAKS:=8+Supplies.STOCKS
+const HEADER:=BREAKS+4
+const PLAYER_SIZE:=38
 
 # Un billet temporaire est fourni par le site sur WSS. Les entrées et les
 # instantanés passent ensuite directement entre le jeu et le serveur ENet.
@@ -25,6 +26,7 @@ var remote:ENetPacketPeer
 var pending_bits:=0
 var ability_seq:=0
 var grenade_seq:=0
+var melee_seq:=0
 var use_seq:=0
 var reload_seq:=0
 var code:=""
@@ -131,8 +133,10 @@ func send_input(p):
 	b[3]=(keys&239)|(16 if keys&Soldier.CHANNEL else 0)
 	if keys&16:ability_seq=(ability_seq+1)%256
 	if keys&Soldier.GRENADE:grenade_seq=(grenade_seq+1)%256
+	if keys&Soldier.MELEE:melee_seq=(melee_seq+1)%256
 	b[12]=ability_seq
 	b[13]=grenade_seq
+	b[14]=melee_seq
 	b.encode_s16(4,roundi(wrapf(p.yaw,-PI,PI)*10000))
 	b.encode_s16(6,roundi(p.pitch*10000))
 	b[8]=p.role
@@ -152,7 +156,7 @@ func receive_input(b:PackedByteArray,players:Dictionary):
 	var p=players[b[0]]
 	if p.bot:return
 	p.move=Vector2(b.decode_s8(1),b.decode_s8(2)).limit_length(100)/100.0
-	p.keys=(b[3]&~24)|(p.keys&(28|Soldier.INTERACT|Soldier.GRENADE))
+	p.keys=(b[3]&~24)|(p.keys&(28|Soldier.INTERACT|Soldier.GRENADE|Soldier.MELEE))
 	if b[3]&16:p.keys|=Soldier.CHANNEL
 	if p.ability_seq!=b[12]:
 		p.keys|=16
@@ -160,6 +164,9 @@ func receive_input(b:PackedByteArray,players:Dictionary):
 	if p.grenade_seq!=b[13]:
 		p.keys|=Soldier.GRENADE
 		p.grenade_seq=b[13]
+	if p.melee_seq!=b[14]:
+		p.keys|=Soldier.MELEE
+		p.melee_seq=b[14]
 	if p.use_seq!=b[9]:
 		p.keys|=Soldier.INTERACT
 		p.use_seq=b[9]
@@ -186,6 +193,7 @@ func state(game)->PackedByteArray:
 	b[6]=ceili(game.restart)
 	b[7]=game.round_no
 	for k in Supplies.STOCKS:b[8+k]=ceili(game.supplies.delays[k]*10)
+	b.encode_u32(BREAKS,game.breakables.broken)
 	var i:=HEADER
 	for id in game.players:
 		var p=game.players[id]
@@ -217,6 +225,8 @@ func state(game)->PackedByteArray:
 		b[i+33]=p.shield
 		b[i+34]=p.healing
 		b[i+35]=ceili(p.mark_cd*10)
+		b[i+36]=roundi(p.swing*100)
+		b.encode_s8(i+37,roundi(p.swing_pitch*80))
 		i+=PLAYER_SIZE
 	return b
 
@@ -228,8 +238,11 @@ func receive_state(b:PackedByteArray,game):
 		if id<1 or id>30 or known.has(id) or b[i+1]>2 or b[i+2]>100:return
 		var capacity:int=Soldier.CAPACITY[b[i+1]]
 		if b[i+3]>capacity or b[i+24]>capacity*2 or b[i+25]>Supplies.SPOTS.size():return
+		if b[i+36]>roundi(Soldier.SWING*100):return
 		known[id]=true
 	if not known.has(game.me):return
+	var broken:=b.decode_u32(BREAKS)
+	if broken>>game.breakables.obstacles.size():return
 	for k in Supplies.STOCKS:game.supplies.delays[k]=b[8+k]*0.1
 	game.score=[float(b[2]),float(b[3])]
 	game.held=(int(b[5])&3)-1
@@ -241,6 +254,7 @@ func receive_state(b:PackedByteArray,game):
 		game.tactics.reset()
 		if game.fx:game.fx.reset()
 		if game.sounds:game.sounds.reset()
+	game.breakables.apply(broken,not first and not reset)
 	game.round_no=b[7]
 	for id in game.players.keys():
 		if not known.has(id):game.drop_player(id)
@@ -297,6 +311,8 @@ func receive_state(b:PackedByteArray,game):
 		p.shield=b[i+33]
 		p.healing=b[i+34]
 		p.mark_cd=b[i+35]*0.1
+		p.swing=b[i+36]*0.01
+		p.swing_pitch=b.decode_s8(i+37)/80.0
 		if p.shots!=b[i+19] and not first and not fresh and not reset:
 			game.effect(p)
 			if game.sounds and b[i+29] in [1,2]:

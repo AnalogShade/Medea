@@ -10,17 +10,18 @@ func blocks(body:StaticBody3D,center:Vector3,axis:Vector3)->bool:
 	return (game.ray(center+axis,center-axis,[],1).get("collider")==body
 		and game.ray(center-axis,center+axis,[],1).get("collider")==body)
 
-func check_routes(team_size:int,reverse:=false):
+func check_routes(team_size:int,reverse:=false,reinforcements:=false):
 	game.start(1,false,team_size)
 	if reverse:game.new_round()
 	# Neutraliser les cibles pendant l'essai de trajet. Une Vigie qui voit
 	# un adversaire au loin s'arrêterait volontairement pour l'observer.
 	for p in game.players.values():
 		p.bot=true
+		if reinforcements:game.respawn(p)
 		p.safe=15
 		p.grenade_cd=15
 		p.cooldown=15
-	for frame in 600:
+	for frame in (600 if reinforcements else 840):
 		for p in game.players.values():
 			if frame%4==p.slot%4:game.brain(p)
 			p.keys&=~1
@@ -99,5 +100,8 @@ func run():
 		await check_routes(15)
 		await physics_frame
 		await check_routes(15,true)
+		for reverse in [false,true]:
+			await physics_frame
+			await check_routes(15,reverse,true)
 	print("PARVIS erreurs ",failures)
 	quit(failures)

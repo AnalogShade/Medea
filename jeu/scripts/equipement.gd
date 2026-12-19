@@ -12,7 +12,7 @@ var chest_scene:PackedScene
 var ammo_scene:PackedScene
 var selected:=-1
 var view:Node3D
-var left:Node3D
+var left:MeshInstance3D
 var support:Vector3
 var sight_height:float
 var scoped:=false
@@ -107,7 +107,7 @@ func update(p,dt:float):
 	if selected!=p.role:equip(p.role)
 	var ready:bool=p.hp>0 and p.aid<=0 and p.action<=0
 	kick=maxf(0,kick-dt*9)
-	var aim:bool=ready and bool(p.keys&32) and p.reload_time<=0
+	var aim:bool=ready and bool(p.keys&32) and p.reload_time<=0 and p.swing<=0
 	aim_fraction=move_toward(aim_fraction,float(aim),dt*7.5)
 	scoped=aim and selected==2 and aim_fraction>=0.95
 	weapon.visible=(ready or (p.hp>0 and p.action>0 and p.role!=1)) and not scoped
@@ -129,6 +129,27 @@ func update(p,dt:float):
 	if p.action>0:weapon.rotation+=Vector3(-0.23,0.48,-0.29)
 	left.position=support.lerp(Vector3(-0.047,-0.073,-0.154),reloading)
 	left.position.y-=0.103*sin(reload_fraction*TAU)*reloading
-	left.rotation.z=-0.32*reloading
+	left.rotation=Vector3(0,0,-0.32*reloading)
+	left.scale=Vector3(0.78 if selected==0 else 1.0,1,1)
+	left.set_blend_shape_value(0,0.0)
+	if p.swing>0:jab(p)
 	flash.light_energy=kick*0.55
 	spark.visible=kick>0.55
+
+func jab(p:Soldier):
+	var pose:=p.strike_pose()
+	var t:=Soldier.SWING-p.swing
+	var release:=smoothstep(0,0.10,t)*(1-smoothstep(0.34,0.58,t))
+	# La main gauche quitte l'appui. Le fusil reste dans la main droite.
+	weapon.position+=Vector3(0.10,-0.135,0.05)*release*VIEW_SCALE
+	weapon.rotation+=Vector3(-0.45,-0.24,-0.42)*release
+	var target:=Vector3(-0.205,-0.13,-0.45)
+	target+=Vector3(-0.020,0.038,0.065)*pose.x+Vector3(0.175,0.105,-0.165)*pose.y
+	var angles:=Vector3(1.31,-1.22,-2.82-0.40*pose.y)
+	if selected==0:angles=Vector3(1.20,-0.95,-3.1-0.4*pose.y)
+	if selected==2:angles.z-=0.14
+	var rotation:=Basis.from_euler(weapon.rotation).inverse()*Basis.from_euler(angles)
+	left.position=support.lerp(weapon.transform.affine_inverse()*(target*VIEW_SCALE),release)
+	left.scale=left.scale.lerp(Vector3.ONE,release)
+	left.quaternion=Quaternion.IDENTITY.slerp(rotation.get_rotation_quaternion(),release)
+	left.set_blend_shape_value(0,release)

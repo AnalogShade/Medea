@@ -1,7 +1,6 @@
 extends Node
 
 const Soldier=preload("res://scripts/soldat.gd")
-const Supplies=preload("res://scripts/ravitaillement.gd")
 const GUNS:=["carabine","soutien","precision"]
 const BUS:=&"Effets"
 const CLIPS:="res://audio/"
@@ -23,6 +22,7 @@ class Track:
 	var hits:int
 	var pickups:int
 	var reload:float
+	var swing:float
 	var grounded:=false
 	var airborne:=0.0
 	var stride:=0.0
@@ -41,6 +41,7 @@ class Track:
 		hits=p.hits
 		pickups=p.pickups
 		reload=p.reload_time
+		swing=p.swing
 
 # Effets courts générés une seule fois, sans charger de fichiers côté serveur.
 func tactical_sound(key:String,duration:float):
@@ -217,6 +218,11 @@ func update_player(p:Soldier,s:Track,own:bool,remote:bool,dt:float):
 		if s.confirmation<=0:play("touche",true,p.eye(),-12)
 	if p.hp<=0:return
 	movement(p,s,own,remote,dt)
+	if p.swing>s.swing+0.10:
+		play("lancer",own,p.eye(),-9,13,1.26)
+		if s.voice<=0:
+			play("effort"+str(p.role),own,p.eye(),-15,16,1.06)
+			s.voice=0.5
 	var t:=p.reload_time
 	var speed:float=[1.07,0.91,1.0][p.role]
 	if t>0:
@@ -226,7 +232,7 @@ func update_player(p:Soldier,s:Track,own:bool,remote:bool,dt:float):
 		if s.reload>0.32 and t<=0.32:play("culasse",own,p.eye(),-9,17,speed)
 	if p.pickups!=s.pickups:play("lot",own,p.eye(),-12,15,speed)
 	if own:
-		var dry:=p.ammo==0 and bool(p.keys&1) and t<=0 and p.aid<=0 and p.action<=0
+		var dry:=p.ammo==0 and bool(p.keys&1) and t<=0 and p.aid<=0 and p.action<=0 and p.swing<=0
 		if dry and not s.dry and p.shots==s.shots:play("vide",true,p.eye(),-10,15,speed)
 		s.dry=dry
 
@@ -244,7 +250,7 @@ func update(game,dt:float):
 		else:update_player(p,s,own,remote,dt)
 		s.snapshot(p)
 	if lids!=open:
-		for i in Supplies.SPOTS.size():
+		for i in game.supplies.spots.size():
 			if (lids^open)&(1<<i):
-				play("ouverture" if open&(1<<i) else "fermeture",false,Supplies.SPOTS[i]+Vector3.UP*0.42,-14,18)
+				play("ouverture" if open&(1<<i) else "fermeture",false,game.supplies.spots[i]+Vector3.UP*0.42,-14,18)
 		lids=open

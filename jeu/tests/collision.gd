@@ -13,7 +13,15 @@ func _initialize():
 		var t: Array = row[2]
 		var b := Basis(Vector3(t[0],t[4],t[8]),Vector3(t[1],t[5],t[9]),Vector3(t[2],t[6],t[10]))
 		var tr := Transform3D(axis*b*axis.inverse(),axis*Vector3(t[3],t[7],t[11]))
-		var triangles: PackedVector3Array = tr * meshes[int(row[0])].get_faces()
+		var mesh:Mesh=meshes[int(row[0])]
+		var triangles:PackedVector3Array
+		if row[1].begins_with("04 |"):
+			triangles=preload("res://tests/balustrades.gd").new().bake(mesh,tr)
+			if triangles.is_empty():
+				push_error("Échec de l'export des balustrades")
+				quit(1)
+				return
+		else:triangles=tr*mesh.get_faces()
 		for i in range(0,triangles.size(),3):
 			var a:=triangles[i]
 			var c:=triangles[i+1]

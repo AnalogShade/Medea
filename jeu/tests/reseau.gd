@@ -5,6 +5,7 @@ const Link=preload("res://scripts/liaison.gd")
 class Sonde extends "res://scripts/liaison.gd":
 	var got_devices:=false
 	var got_board:=false
+	var got_melee:=false
 	func read_board(b:PackedByteArray,_game):
 		got_board=b.size()==2+30*STATS_SIZE
 	func read_effects(b:PackedByteArray,_game):
@@ -14,6 +15,8 @@ class Sonde extends "res://scripts/liaison.gd":
 	func receive_state(b:PackedByteArray,_game):
 		count+=1
 		last=b
+		for i in range(HEADER,b.size(),PLAYER_SIZE):
+			if b[i]==2 and b[i+36]>0:got_melee=true
 
 class Visiteur:
 	var graphics:=false
@@ -68,6 +71,11 @@ func _physics_process(dt):
 		c.net.poll(c,dt)
 		if c.id and c.error=="" and launched%2==0:
 			c.keys=1 if c.id==3 else (128 if c.id==4 else 0)
+			if c.id==2 and phase==3:
+				# Passer à droite de la colonne du départ pour frapper la rampe du fond.
+				c.pitch=-0.9
+				c.move=Vector2(0.52,-1) if c.net.count<before+13 else Vector2.ZERO
+				if c.net.count>=before+13 and c.net.melee_seq==0:c.keys|=Link.Soldier.MELEE
 			if c.id==30 and c.net.grenade_seq==0:c.keys|=Link.Soldier.GRENADE
 			c.net.send_input(c)
 	var tail=visitors.back()
@@ -109,6 +117,7 @@ func _physics_process(dt):
 					var b:PackedByteArray=c.net.last
 					min_count=mini(min_count,c.net.count)
 					if not c.net.got_board or not c.net.got_devices:return failure()
+					if not c.net.got_melee or not b.decode_u32(Link.BREAKS)&(1<<19):return failure()
 					if b.size()!=Link.HEADER+30*Link.PLAYER_SIZE or b[1]!=30:return failure()
 					var left:=0
 					var right:=0
@@ -121,7 +130,7 @@ func _physics_process(dt):
 						else:right+=1
 						if b[i]==3:shots=b[i+19]
 					if left!=15 or right!=15 or shots==0:return failure()
-				print("30 ENET DTLS 15/15, tirs, accroupissement et réserve synchronisés, min ",min_count," états")
+				print("30 ENET DTLS 15/15, tirs, accroupissement, réserve, frappe et brèche synchronisés, min ",min_count," états")
 				visitors[0].leave("départ")
 				before=visitors[1].net.count
 				phase=4
@@ -137,6 +146,7 @@ func _physics_process(dt):
 				phase=5
 		5:
 			if tail.id==1 and tail.net.count>12:
+				if not tail.net.last.decode_u32(Link.BREAKS)&(1<<19):return failure()
 				print("PLACE 1 REPRISE OK")
 				visitors[1].leave("départ")
 				visitors[3].leave("départ")

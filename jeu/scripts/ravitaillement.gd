@@ -11,14 +11,16 @@ const WAIT:=15.0
 const REACH:=2.15
 const SIZE:=Vector3(0.96,0.48,0.55)
 const STOCKS:=6*3
+var spots:Array=SPOTS
 var delays:=PackedFloat32Array()
 var cases:Array[Node3D]=[]
 var packs:Array[Node3D]=[]
 
-func build(gear):
+func build(gear,locations:=SPOTS):
 	assert(STOCKS==SPOTS.size()*Soldier.AMMO_TYPES.size())
-	delays.resize(STOCKS)
-	for pos in SPOTS:
+	spots=locations
+	delays.resize(spots.size()*Soldier.AMMO_TYPES.size())
+	for pos in spots:
 		var chest:=StaticBody3D.new()
 		chest.position=pos
 		chest.rotation.y=-signf(pos.x)*(1.1 if pos.z<20 else 0.45)
@@ -60,11 +62,11 @@ func advance(dt:float):
 func nearest(p:Soldier,in_reach:bool)->int:
 	var best:=-1
 	var limit:=REACH*REACH if in_reach else INF
-	for i in SPOTS.size():
+	for i in spots.size():
 		if not in_reach and delay(i,p.role)>0:continue
-		var dist:=p.position.distance_squared_to(SPOTS[i])
+		var dist:=p.position.distance_squared_to(spots[i])
 		if dist>limit:continue
-		if in_reach and not get_parent().ray(p.eye(),SPOTS[i]+Vector3.UP*0.55,[],1).is_empty():continue
+		if in_reach and not get_parent().ray(p.eye(),spots[i]+Vector3.UP*0.55,[],1).is_empty():continue
 		limit=dist
 		best=i
 	return best

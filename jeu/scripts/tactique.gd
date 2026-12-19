@@ -1,10 +1,13 @@
 extends RefCounted
+signal blast(origin:Vector3,radius:float)
+
 const Soldier=preload("res://scripts/soldat.gd")
 const SMOKE:=0
 const FRAG:=1
 const SENSOR:=2
 const SHIELD_WIDTH:=2.25
 const SHIELD_HEIGHT:=2.1
+const HEAL_RANGE:=12.0
 const RADIUS:=4.0
 const FUSE:=1.6
 const SPEED:=34.0
@@ -108,7 +111,7 @@ func wounded(p:Soldier)->Soldier:
 		if q==p or q.team!=p.team or q.hp<=0 or q.hp>=100 or healers.has(q.slot):continue
 		var delta:=q.eye()-p.eye()
 		delta.y=clampf(p.aim().y*delta.length(),delta.y-1.0,delta.y)
-		if p.position.distance_squared_to(q.position)>144:continue
+		if p.position.distance_squared_to(q.position)>HEAL_RANGE*HEAL_RANGE:continue
 		var angle:=p.aim().dot(delta.normalized())
 		if not p.bot and angle<0.94:continue
 		var score:float=-q.hp-delta.length() if p.bot else angle
@@ -121,11 +124,15 @@ func ability(p:Soldier,dt:float):
 	if p.keys&16 and p.action>0 and p.role==1:
 		stop(p)
 		return
-	if p.keys&16 and p.cooldown<=0 and p.action<=0 and p.reload_time<=0:
+	# Une pression peut précéder la visée. Une fois la cible trouvée,
+	# garder la touche enfoncée ne déclenche pas un deuxième soin.
+	if not p.keys&Soldier.CHANNEL or p.keys&1:p.seeking_heal=false
+	if (p.keys&16 or p.seeking_heal) and p.cooldown<=0 and p.action<=0 and p.reload_time<=0:
 		match p.role:
 			0:
 				if not p.keys&Soldier.CHANNEL or p.keys&1:return
 				var target:=wounded(p)
+				p.seeking_heal=not target and not p.bot and not game.duel()
 				if not target:return
 				p.healing=target.slot
 				healers[target.slot]=p.slot
@@ -144,7 +151,7 @@ func ability(p:Soldier,dt:float):
 			if not p.keys&Soldier.CHANNEL or not q or q.hp<=0 or q.team!=p.team or q.hp>=100 or p.keys&1:
 				stop(p)
 				return
-			if (q==p and p.damaged>0) or (q!=p and (p.position.distance_squared_to(q.position)>144 or not sees(p.eye(),q.eye()))):
+			if (q==p and p.damaged>0) or (q!=p and (p.position.distance_squared_to(q.position)>HEAL_RANGE*HEAL_RANGE or not sees(p.eye(),q.eye()))):
 				stop(p)
 				return
 			var rate:=15 if q==p else 30
@@ -202,6 +209,7 @@ func damage(p:Soldier,q:Soldier,amount:int):
 	q.damage_log.clear()
 	q.down=3.0 if q.revived else 12.0
 	q.reload_time=0
+	q.swing=0
 	q.chest=-1
 	stop(q)
 	if game.duel():game.finish_duel(q)
@@ -221,6 +229,7 @@ func launch(p:Soldier):
 	p.safe=0
 
 func explode(d:Device):
+	if d.kind!=FRAG:return
 	var p:Soldier=game.players[d.owner]
 	var guards:={}
 	var victims:={}
@@ -233,6 +242,15 @@ func explode(d:Device):
 		var guard:=barrier(d.pos,center)
 		if guard:guards[guard]=maxi(amount,guards.get(guard,0))
 		else:victims[q]=amount
+	# Comme un tir, le souffle peut neutraliser un détecteur adverse déployé.
+	for sensor:Device in devices.values():
+		if sensor.kind!=SENSOR or not sensor.deployed or sensor.team==d.team:continue
+		if d.pos.distance_squared_to(sensor.pos)>RADIUS*RADIUS:continue
+		if barrier(d.pos,sensor.pos) or not game.ray(d.pos,sensor.pos,[],1).is_empty():continue
+		devices.erase(sensor.owner)
+		p.hits+=1
+	# Les abris et boucliers protègent encore de l'explosion qui les casse.
+	blast.emit(d.pos,RADIUS)
 	for guard in guards:block(guard,guards[guard],p.team)
 	for q in victims:
 		damage(p,q,victims[q])
@@ -240,6 +258,7 @@ func explode(d:Device):
 
 func advance(dt:float):
 	for d:Device in devices.values():
+		if not devices.has(d.owner):continue
 		d.time-=dt
 		if d.deployed:
 			if d.time<=0:

@@ -102,6 +102,8 @@ func build():
 	assert(meshes.size()==134)
 	var axis := Basis(Vector3.RIGHT,ANGLE)
 	for row in data.instances:
+		# Le socle et les travées sont chargés séparément par destructibles.gd.
+		if row[1].begins_with("04 |"):continue
 		var item := MeshInstance3D.new()
 		item.mesh = meshes[int(row[0])]
 		var t: Array = row[2]

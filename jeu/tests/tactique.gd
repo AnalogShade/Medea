@@ -97,10 +97,45 @@ func run():
 	guard.position=Vector3(2,0,18)
 	doc.yaw=0
 	await physics_frame
+	var codec:=Game.Link.new()
+	var input:=PackedByteArray()
+	input.resize(codec.INPUT_SIZE)
+	input[0]=doc.slot
+	input[11]=codec.VERSION
+	input[12]=1
+	input[3]=16 # Touche maintenue, sans tirer ni utiliser la lunette.
+	input.encode_s16(4,15708)
+	ally.hp=20
+	var initial_position:=doc.position
+	codec.receive_input(input,game.players)
+	game.tick(doc,DT)
+	check(doc.seeking_heal and doc.cooldown==0,"Maintien avant de pointer un blessé")
+	input.encode_s16(4,0)
+	codec.receive_input(input,game.players)
+	check(not doc.keys&16 and doc.keys&Soldier.CHANNEL,"Maintien réseau sans deuxième pression")
+	game.tick(doc,DT)
+	check(doc.healing==ally.slot and not doc.seeking_heal,"Accrochage du blessé après la pression")
+	input[3]=0
+	codec.receive_input(input,game.players)
+	game.tick(doc,DT)
+	check(doc.healing==0 and t.healers.is_empty(),"Relâchement réseau")
+	doc.position=initial_position
+	doc.velocity=Vector3.ZERO
+	doc.ability_seq=0
+	doc.cooldown=0
+	ally.hp=100
 	doc.keys=16|Soldier.CHANNEL
 	t.ability(doc,DT)
 	check(doc.cooldown==0,"Aucun soin gaspillé")
+	doc.keys=0
+	t.ability(doc,DT)
 	ally.hp=20
+	doc.keys=Soldier.CHANNEL
+	t.ability(doc,DT)
+	check(not doc.seeking_heal and doc.action==0,"Relâcher annule la recherche de cible")
+	doc.keys=16|Soldier.CHANNEL|1
+	t.ability(doc,DT)
+	check(doc.action==0 and doc.cooldown==0,"Tirer empêche le soin")
 	doc.bot=true
 	game.brain(doc)
 	check(doc.keys&16 and doc.hp==100,"Médecin en pleine santé soigne un allié")
@@ -192,7 +227,6 @@ func run():
 	t.devices.erase(ally.slot)
 	t.scan(radar,0.3)
 	check(radar.alert>0,"Mouvement détecté")
-	var codec:=Game.Link.new()
 	var allies:=codec.effects(game,0)
 	var opponents:=codec.effects(game,1)
 	check(allies.size()==opponents.size()+codec.MARK_SIZE and opponents[7]==0,"Aucune information tactique adverse")
