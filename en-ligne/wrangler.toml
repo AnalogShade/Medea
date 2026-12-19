@@ -1,0 +1,19 @@
+name = "medea-relais"
+main = "worker.mjs"
+compatibility_date = "2026-06-01"
+workers_dev = false
+preview_urls = false
+# Garder la clé publiable SUPABASE_PUBLIC définie dans Cloudflare.
+keep_vars = true
+
+[[routes]]
+pattern = "louisconumerique.ca/medea/*"
+zone_name = "louisconumerique.ca"
+
+[[durable_objects.bindings]]
+name = "ARENE"
+class_name = "Arene"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Arene"]

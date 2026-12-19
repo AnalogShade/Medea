@@ -1,0 +1,42 @@
+# Ressources de production, études et documents de travail locaux
+/Blender/
+/concept artistique/
+/Montage/
+/etude/
+/outils/
+/Medea.html
+/HANDOFF.md
+/AGENTS.md
+/jeu/art/
+/jeu/audio/
+
+# Godot et versions distribuées aux membres
+.godot/
+export_credentials.cfg
+/Jouer/
+/serveur/client/
+/serveur/dist/
+*.pck
+*.exe
+*.zip
+*.tar.gz
+*.blend*
+*.glb
+*.res
+*.wav
+
+# Dépendances, données locales et secrets
+node_modules/
+.wrangler/
+.env
+.env.*
+.dev.vars*
+*.key
+*.crt
+*.pem
+*.pfx
+*.p12
+*.log
+__pycache__/
+.DS_Store
+Thumbs.db
